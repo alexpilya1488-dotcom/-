@@ -1,0 +1,16 @@
+{
+  "name": "game",
+  "version": "1.0.0",
+  "description": "Прототип игры — Electron-обёртка для game.html",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "build-win": "node build-win.js"
+  },
+  "devDependencies": {
+    "@electron/get": "^2.0.3",
+    "electron": "^44.0.0",
+    "extract-zip": "^2.0.1"
+  }
+}
