@@ -555,6 +555,7 @@ function rdPhysics(dt, c) {
   if (RD.pos.distanceTo(RS.start) > 16000) rdEnd('Потеря связи: слишком далеко');
 }
 function raidCamera(dt) {
+  if (RD.dead <= 0) RD.mesh.visible = view !== 'fp';   // из носовой камеры свой корпус и боевая часть не видны
   if (view === 'fp') { camera.fov = camera.aspect > 1.3 ? 70 : 85; camera.position.copy(new V3(0, -.05, -.8).applyQuaternion(RD.q).add(RD.pos)); camera.quaternion.copy(RD.q); return; }
   camera.fov = camera.aspect > 1.3 ? 60 : 72;
   const back = new V3(0, .9, 4.2).applyQuaternion(RD.q); back.y = Math.max(back.y, .7); const want = RD.pos.clone().add(back);
