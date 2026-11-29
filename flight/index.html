@@ -81,6 +81,37 @@ h2{font:800 clamp(24px,4.5vw,32px)/1.1 Manrope,system-ui;margin:0}
 .fire{}
 @media (max-height:360px){.fire{width:72px;height:72px;bottom:calc(env(safe-area-inset-bottom) + min(42vh,160px) + 22px)}}
 .vig{position:fixed;inset:0;pointer-events:none;transition:box-shadow .15s}
+/* ===== современные кнопки и раскладка без перекрытий ===== */
+:root{--glass:rgba(12,18,28,.56);--edge:rgba(255,255,255,.16)}
+.top{top:calc(env(safe-area-inset-top) + 8px);gap:6px}
+.pill{background:var(--glass);border:1px solid var(--edge);border-radius:999px;padding:5px 12px;font-size:12px;box-shadow:0 4px 18px #0005;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.hp{width:96px}
+.tr{left:calc(env(safe-area-inset-left) + 10px);right:auto;top:calc(env(safe-area-inset-top) + 8px);gap:8px}
+.ib{pointer-events:auto;touch-action:none;width:auto;min-width:60px;max-width:92px;height:60px;min-height:0;padding:4px;border-radius:18px;border:1px solid var(--edge);background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.02)),var(--glass);color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font:700 9.5px/1.1 Manrope,system-ui;text-align:center;box-shadow:0 6px 20px #0006,inset 0 1px 0 rgba(255,255,255,.16);backdrop-filter:blur(12px) saturate(1.3);-webkit-backdrop-filter:blur(12px) saturate(1.3);cursor:pointer;transition:transform .08s,border-color .15s,color .15s}
+.ib svg{width:22px;height:22px;flex:none}
+.ib .t{max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib:active{transform:scale(.93)}
+.ib.on{border-color:#5df08aaa;color:var(--ok);box-shadow:0 0 0 1px #5df08a44,0 6px 20px #0006}
+.ib.amber{border-color:#ffb547aa;color:var(--amber)}
+.ib.sys{width:40px;height:40px;min-width:40px;border-radius:50%;padding:0}
+.sys svg{width:19px;height:19px}
+.sys .t{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.sys.muted{color:var(--amber)} .sys.muted .w{display:none}
+.rbtns{position:absolute;top:auto;left:auto;right:calc(env(safe-area-inset-right) + 180px);bottom:calc(env(safe-area-inset-bottom) + 14px);display:flex;flex-direction:row;gap:8px;pointer-events:auto}
+.weap{right:calc(env(safe-area-inset-right) + 12px);bottom:calc(env(safe-area-inset-bottom) + 14px);width:158px;min-width:0;border-radius:16px;background:var(--glass);border:1px solid var(--edge);padding:8px 11px;box-shadow:0 6px 20px #0006;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.fire{width:84px;height:84px;border-radius:50%;border:1.5px solid rgba(255,120,96,.75);background:radial-gradient(circle at 50% 36%,rgba(255,128,96,.6),rgba(118,22,14,.8));box-shadow:0 10px 28px #0009,inset 0 2px 0 rgba(255,255,255,.2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:800 11px Manrope,system-ui;letter-spacing:.05em;transition:transform .08s}
+.fire svg{width:28px;height:28px}
+.fire.on{background:radial-gradient(circle at 50% 36%,#ff9070,#8f2012);transform:scale(.94)}
+.joy{background:radial-gradient(circle,transparent 0 25%,rgba(255,255,255,.09) 25.5% 27%,transparent 27.5%),rgba(12,18,28,.42);border:1px solid var(--edge);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.joy .stick{background:radial-gradient(circle at 40% 32%,#fff,#c2c9d3 62%,#8c95a2);box-shadow:0 6px 18px #000a,inset 0 -3px 6px rgba(0,0,0,.25)}
+.joy .lab{top:-18px;font-size:10.5px}
+/* полёт FPV и «Налётчика»: стики по углам, режим/выход и подрыв — по центру снизу */
+body[data-lay=flight] .rbtns{right:auto;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 110px)}
+body[data-lay=flight] .fire{left:50%;right:auto;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 18px)}
+body[data-lay=flight] .fire.on{transform:translateX(-50%) scale(.94)}
+@media (max-height:390px){.ib{min-width:52px;height:52px;border-radius:16px}.ib.sys{width:38px;height:38px;min-width:38px}.ib svg{width:19px;height:19px}.fire{width:72px;height:72px}.fire svg{width:24px;height:24px}body[data-lay=flight] .rbtns{bottom:calc(env(safe-area-inset-bottom) + 96px)}.fire{bottom:calc(env(safe-area-inset-bottom) + min(42vh,160px) + 26px)}}
+@media (max-width:700px){.rbtns{right:calc(env(safe-area-inset-right) + 176px)}.hp{width:64px}.pill{padding:4px 9px;font-size:11px}}
+
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
 </head>
@@ -98,9 +129,9 @@ h2{font:800 clamp(24px,4.5vw,32px)/1.1 Manrope,system-ui;margin:0}
   <div class="banner" id="banner" hidden></div>
   <div class="warn" id="warn" hidden></div>
   <div class="tr">
-    <button class="btn" id="bView">Вид</button>
-    <button class="btn" id="bSound">Звук</button>
-    <button class="btn" id="bPause" aria-label="Пауза">❚❚</button>
+    <button class="btn sys ib" id="bPause" aria-label="Пауза"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg><span class="t">Пауза</span></button>
+    <button class="btn sys ib" id="bSound" aria-label="Звук"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg><span class="t">Звук</span></button>
+    <button class="btn sys ib" id="bView" aria-label="Вид"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span class="t">Вид</span></button>
   </div>
   <div class="weap" id="weap"><b id="wName">ДШК 12,7</b><span class="mono" id="wInfo"></span><div class="bar"><i id="wBar"></i></div></div>
 </div>
@@ -116,12 +147,12 @@ h2{font:800 clamp(24px,4.5vw,32px)/1.1 Manrope,system-ui;margin:0}
   </div>
   <div class="joy right" id="joyR" hidden><div class="lab">Штурвал: тангаж ↕ крен ↔</div><div class="stick"></div></div>
   <div class="rbtns" id="rbtns">
-    <button class="btn" id="bMsl">ПЗРК 3</button>
-    <button class="btn" id="bAim">Прицел</button>
-    <button class="btn" id="bExit">Выйти</button>
-    <button class="btn" id="bReload" hidden>Перезарядка</button>
+    <button class="ib" id="bMsl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19l3-1 9-9a3 3 0 0 0-4-4l-9 9-1 3z"/><path d="M14 6l4 4M7 14l3 3M4 20l2-2"/></svg><span class="t">ПЗРК 3</span></button>
+    <button class="ib" id="bAim"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg><span class="t">Прицел</span></button>
+    <button class="ib" id="bExit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4M6 12h10"/></svg><span class="t">Выйти</span></button>
+    <button class="ib" id="bReload" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h5l-1 6 3 11h-5L8 9z"/><path d="M10 12h4"/></svg><span class="t">Перезарядка</span></button>
   </div>
-  <button class="fire" id="bFire">ОГОНЬ</button>
+  <button class="fire" id="bFire"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="6"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5"/></svg><span class="t">ОГОНЬ</span></button>
 </div>
 
 <div class="screen" id="menu" hidden>

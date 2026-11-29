@@ -12,39 +12,48 @@ const $ = s => document.querySelector(s);
 const ov = $('#ov'), o2 = ov.getContext('2d');
 let SW = innerWidth, SH = innerHeight, pixelRatio = Math.min(devicePixelRatio || 1, 1.5);
 const Y = new V3(0, 1, 0);
+const R2 = () => Math.random() - .5;
 const fwdOf = yaw => new V3(-Math.sin(yaw), 0, -Math.cos(yaw));
 
 // ---------- общие текстуры и эффекты ----------
+const ringTex = canvasTex(128, 128, (x, w) => { const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.72, 'rgba(255,255,255,0)'); g.addColorStop(.86, 'rgba(255,255,255,.75)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, w, w); });
+let shake = 0;
 const puffTex = canvasTex(64, 64, (x, w) => { const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.4, '#ffffffaa'); g.addColorStop(1, '#ffffff00'); x.fillStyle = g; x.fillRect(0, 0, w, w); });
 const fireTex = canvasTex(64, 64, (x, w) => { const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fffbe0'); g.addColorStop(.25, '#ffcf60'); g.addColorStop(.55, '#ff6a20cc'); g.addColorStop(1, '#40100000'); x.fillStyle = g; x.fillRect(0, 0, w, w); });
 const FX = [];
 const fireMat = { color: new THREE.Color(1, 1, 1) };   // общий множитель яркости огня
 function fx(kind, pos, size, life, vel = null, color = null) {
-  const add = kind === 'fire' || kind === 'spark' || kind === 'flash';
-  const m = new THREE.SpriteMaterial({ map: add ? fireTex : puffTex, transparent: true, depthWrite: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, color: color ?? (kind === 'smoke' ? 0x4a4a4a : kind === 'dust' ? 0x9a8a70 : 0xffffff), opacity: kind === 'smoke' ? .75 : 1 });
+  const add = kind === 'fire' || kind === 'spark' || kind === 'flash' || kind === 'ring';
+  const m = new THREE.SpriteMaterial({ map: kind === 'ring' ? ringTex : add ? fireTex : puffTex, transparent: true, depthWrite: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, color: color ?? (kind === 'smoke' ? 0x4a4a4a : kind === 'dust' ? 0x9a8a70 : kind === 'debris' ? 0x1e1a16 : kind === 'ring' ? 0xfff0d8 : 0xffffff), opacity: kind === 'smoke' ? .75 : 1 });
   if (add) m.color.multiplyScalar(fireMat.color.r);
   const s = new THREE.Sprite(m); s.position.copy(pos); s.scale.setScalar(size); scene.add(s);
-  FX.push({ s, kind, life, max: life, size, vel: vel || new V3(0, kind === 'smoke' ? 3 : 0, 0), grow: kind === 'smoke' ? 2.2 : kind === 'fire' ? 1.8 : 1 });
+  FX.push({ s, kind, life, max: life, size, vel: vel || new V3(0, kind === 'smoke' ? 3 : 0, 0), grow: kind === 'smoke' ? 2.2 : kind === 'fire' ? 1.8 : kind === 'ring' ? 14 : kind === 'debris' ? 0 : 1 });
 }
 function updFx(dt) {
   for (let i = FX.length - 1; i >= 0; i--) {
     const f = FX[i]; f.life -= dt;
     if (f.life <= 0) { scene.remove(f.s); f.s.material.dispose(); FX.splice(i, 1); continue; }
     const k = 1 - f.life / f.max; f.s.position.addScaledVector(f.vel, dt);
-    if (f.kind === 'spark') f.vel.y -= 9.8 * dt;
+    if (f.kind === 'spark' || f.kind === 'debris') f.vel.y -= 9.8 * dt;
+    if (f.kind === 'debris') { f.vel.multiplyScalar(1 - dt * .6); if (f.s.position.y < .2) { f.s.position.y = .2; f.vel.set(0, 0, 0); } else if (Math.random() < dt * 14) fx('smoke', f.s.position.clone(), 1.1, 1.4, new V3(0, .6, 0), 0x3a3632); }
     f.s.scale.setScalar(f.size * (1 + k * f.grow));
-    f.s.material.opacity = f.kind === 'smoke' ? .7 * (1 - k) : f.kind === 'dust' ? .6 * (1 - k) : (1 - k * k);
+    f.s.material.opacity = f.kind === 'smoke' ? .7 * (1 - k) : f.kind === 'dust' ? .6 * (1 - k) : f.kind === 'ring' ? .55 * (1 - k) : f.kind === 'debris' ? 1 : (1 - k * k);
   }
 }
-const flashLight = new THREE.PointLight(0xffa050, 0, 120, 1.6); scene.add(flashLight); let flashT = 0;
+const flashLight = new THREE.PointLight(0xffa050, 0, 320, 1.4); scene.add(flashLight); let flashT = 0;
 const muzzleLight = new THREE.PointLight(0xffb060, 0, 14, 2); scene.add(muzzleLight);
 function explosion(pos, big = 1) {
-  fx('flash', pos, 6 * big, .18);
-  for (let i = 0; i < 5 + big * 4; i++) fx('fire', pos.clone().add(new V3((Math.random() - .5) * 3 * big, (Math.random() - .3) * 3 * big, (Math.random() - .5) * 3 * big)), (3 + Math.random() * 3) * big, .5 + Math.random() * .5, new V3((Math.random() - .5) * 8, Math.random() * 6, (Math.random() - .5) * 8));
-  for (let i = 0; i < 6 + big * 4; i++) fx('smoke', pos.clone().add(new V3((Math.random() - .5) * 4 * big, Math.random() * 2, (Math.random() - .5) * 4 * big)), (3 + Math.random() * 3) * big, 3 + Math.random() * 3 * big, new V3((Math.random() - .5) * 2, 2 + Math.random() * 3, (Math.random() - .5) * 2));
-  for (let i = 0; i < 10; i++) fx('spark', pos.clone(), .6, .8 + Math.random() * .6, new V3((Math.random() - .5) * 40, Math.random() * 30, (Math.random() - .5) * 40));
-  flashLight.position.copy(pos); flashLight.intensity = 400 * big; flashT = .25;
-  sfx.boom(pos, big);
+  const k = big, R = (a) => (Math.random() - .5) * a;
+  fx('flash', pos, 11 * k, .2); fx('flash', pos, 5 * k, .45);
+  fx('ring', pos.clone(), 3 * k, .38);   // ударная волна
+  for (let i = 0; i < 8 + k * 7; i++) fx('fire', pos.clone().add(new V3(R(4 * k), R(3 * k) + k, R(4 * k))), (3.5 + Math.random() * 4) * k, .55 + Math.random() * .7, new V3(R(14 * k), Math.random() * 9 * k, R(14 * k)));
+  for (let i = 0; i < 8 + k * 6; i++) fx('smoke', pos.clone().add(new V3(R(5 * k), Math.random() * 2, R(5 * k))), (4 + Math.random() * 4) * k, 4 + Math.random() * 4 * k, new V3(R(3), 2 + Math.random() * 4, R(3)), 0x2f2c29);
+  for (let i = 0; i < 14 + k * 8; i++) fx('spark', pos.clone(), .7, .9 + Math.random() * .8, new V3(R(70), Math.random() * 45, R(70)));
+  for (let i = 0; i < 6 + k * 8; i++) fx('debris', pos.clone(), .35 + Math.random() * .5, 2.2 + Math.random() * 1.5, new V3(R(34 * k), 8 + Math.random() * 22 * k, R(34 * k)));
+  if (pos.y < 8) for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; fx('dust', pos.clone().setY(.6), 4 * k, 2.6, new V3(Math.cos(a) * 16 * k, .6, Math.sin(a) * 16 * k)); }
+  flashLight.position.copy(pos); flashLight.intensity = 1400 * k; flashT = .38;
+  const d = pos.distanceTo(camera.position); shake = Math.max(shake, clamp(k * 1.4 * (1 - d / 700), 0, 2));
+  sfx.boom(pos, k);
 }
 const columns = [];
 function smokeColumn(pos) { columns.push({ pos: pos.clone(), t: 70, acc: 0 }); }
@@ -403,7 +412,7 @@ function icTick(dt, kx, ky, ax, ay) {
   if (IC.dead > 0) { IC.dead -= dt; IC.vel.y -= 9.81 * dt; IC.pos.addScaledVector(IC.vel, dt); if (IC.dead <= 0) finishFlight(); return; }
   if (keys.has('Shift') || keys.has('w')) { joyL.y = clamp(joyL.y - dt * 1.2, -1, 1); joyL.render(); } if (keys.has('Control') || keys.has('s')) { joyL.y = clamp(joyL.y + dt * 1.2, -1, 1); joyL.render(); }
   const inp = { t: stickThr(), r: clamp(joyR.x + ax, -1, 1), p: clamp(joyR.y + ay, -1, 1), y: clamp(joyL.x + (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0), -1, 1) };
-  const q = icSignal(dt); IC.sig += (q - IC.sig) * Math.min(1, dt * 5);
+  const q = icSignal(dt); IC.sig += (q - IC.sig) * Math.min(1, dt * 5); IC.sig = Number.isFinite(IC.sig) ? clamp(IC.sig, 0, 1) : 1;
   if (Math.random() < IC.sig * 1.25) IC.held = inp;   // потеря пакетов: управление «залипает»
   if (IC.sig < .1) { IC.lostT += dt; if (IC.lostT > .7 && !IC.fail) { IC.fail = true; flashWarn(IC.link === 'fiber' ? 'ОБРЫВ КАБЕЛЯ' : 'СИГНАЛ ПОТЕРЯН — failsafe'); } } else IC.lostT = Math.max(0, IC.lostT - dt);
   let n = 0; IC.acc = (IC.acc || 0) + dt; while (IC.acc >= 1 / 240 && n < 16) { icPhysics(1 / 240, IC.fail ? { t: 0, r: 0, p: 0, y: 0 } : IC.held); IC.acc -= 1 / 240; n++; if (!IC.on || IC.dead > 0) break; }
@@ -456,7 +465,7 @@ function icPhysics(dt, c) {
 const noiseCv = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = 240; c.height = 135; const x = c.getContext('2d'), im = x.createImageData(240, 135);
   for (let i = 0; i < im.data.length; i += 4) { const v = Math.random() * 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; } x.putImageData(im, 0, 0); return c; });
 function drawOSD() {
-  const sig = IC.sig, radio = IC.link === 'radio', bad = radio ? Math.pow(1 - sig, 1.3) : (IC.broken ? 1 : 0);
+  const sig = clamp(IC.sig || 0, 0, 1), radio = IC.link === 'radio', bad = radio ? Math.pow(1 - sig, 1.3) : (IC.broken ? 1 : 0);
   const cvEl = renderer.domElement, kpx = cvEl.width / SW;
   if (radio && bad > .25) for (let i = 0; i < 1 + (bad * 4 | 0); i++) {   // срывы строк
     const y = Math.random() * SH, h = 4 + Math.random() * 30 * bad, sh = (Math.random() - .5) * 60 * bad;
@@ -473,14 +482,14 @@ function drawOSD() {
   o2.strokeStyle = '#fff'; o2.lineWidth = 2; o2.beginPath(); o2.moveTo(cx - 10, cy); o2.lineTo(cx + 10, cy); o2.moveTo(cx, cy - 10); o2.lineTo(cx, cy + 10); o2.stroke();
   const out = (t, x, y, al = 'left', col = '#fff') => { o2.textAlign = al; o2.lineWidth = 3; o2.strokeStyle = '#000a'; o2.strokeText(t, x, y); o2.fillStyle = col; o2.fillText(t, x, y); };
   o2.font = '700 13px "JetBrains Mono", monospace';
-  const L = 110, T = 118, B = SH - 26;
+  const L = 14, T = 78, B = SH - 26, RX = SW - 14, RY = 2 * Math.min(54, SH * .14) + 44;
   const volt = (3.5 + .7 * IC.bat) * 4 - IC.motor * .6, tm = Math.floor(IC.t / 60) + ':' + String(Math.floor(IC.t % 60)).padStart(2, '0');
   out(radio ? `LQ ${Math.round(sig * 100)}%` : `ОПТ ${(IC.cableLen / 1000).toFixed(2)}/${ICP.cable / 1000} км`, L, T, 'left', radio && sig < .4 ? '#ff5a4a' : '#fff');
   out(`${volt.toFixed(1)} В`, L, T + 18, 'left', IC.bat < .25 ? '#ff5a4a' : '#fff'); out(tm, L, T + 36);
   out(IC.acro ? 'АКРО' : 'СТАБ', cx, 64, 'center');
-  out(`${Math.round(IC.vel.length() * 3.6)} км/ч`, SW - 140, cy - 10, 'right'); out(`${Math.round(IC.pos.y)} м`, SW - 140, cy + 10, 'right');
-  const home = Math.round(Math.hypot(IC.pos.x - player.pos.x, IC.pos.z - player.pos.z)); out(`⌂ ${home} м`, cx, B, 'center');
-  out(`ГАЗ ${Math.round(stickThr() * 100)}%`, L, B);
+  out(`${Math.round(IC.vel.length() * 3.6)} км/ч`, RX, RY, 'right'); out(`${Math.round(IC.pos.y)} м`, RX, RY + 18, 'right');
+  const home = Math.round(Math.hypot(IC.pos.x - player.pos.x, IC.pos.z - player.pos.z)); out(`⌂ ${home} м`, RX, RY + 36, 'right');
+  out(`ГАЗ ${Math.round(stickThr() * 100)}%`, L, T + 54);
   const warns = []; if (IC.inJam) warns.push('РЭБ'); if (radio && sig < .35) warns.push('СЛАБЫЙ СИГНАЛ'); if (IC.bat < .2) warns.push('НИЗКИЙ ЗАРЯД'); if (!radio && IC.cableLen > ICP.cable * .85) warns.push('КАБЕЛЬ НА ИСХОДЕ'); if (IC.fail) warns.push('FAILSAFE');
   if (warns.length && (performance.now() / 300 | 0) % 2) { o2.font = '800 16px "JetBrains Mono", monospace'; out(warns.join(' · '), cx, cy + 60, 'center', '#ff5a4a'); }
 }
@@ -557,7 +566,7 @@ function raidControls() {
   $('#look').hidden = fl; $('#thr').hidden = true; $('#pbtns').hidden = true; $('#joyR').hidden = !fl; $('#joyL').hidden = false; $('#joyL').style.left = '';
   $('#joyLab').textContent = fl ? 'Газ ↕ · руль направления ↔' : 'Ходьба'; $('#joyR .lab').textContent = 'Тангаж ↕ · крен ↔';
   if (joyL.hold !== fl) holdThrottle(fl); if (fl) { joyL.y = -1; joyL.render(); }
-  $('#bAim').hidden = fl; $('#bExit').hidden = false; fireBtn.classList.toggle('plane', fl); $('#weap').hidden = fl;
+  $('#bAim').hidden = fl; $('#bExit').hidden = false;
   Object.assign($('#rbtns').style, fl ? { top: 'calc(env(safe-area-inset-top) + 52px)', left: 'calc(env(safe-area-inset-left) + 100px)', bottom: 'auto', right: 'auto', flexDirection: 'row' } : { top: '', left: '', bottom: '', right: '', flexDirection: '' });
   Object.assign(fireBtn.style, fl ? { right: 'calc(env(safe-area-inset-right) + min(42vh,160px) + 34px)', bottom: 'calc(env(safe-area-inset-bottom) + 24px)' } : { right: '', bottom: '' });
   subButtons();
@@ -568,9 +577,9 @@ function drawRaidOSD() {
   if (view === 'fp') { const e = new THREE.Euler().setFromQuaternion(RD.q, 'YXZ'), pxd = SH / 2 / Math.tan(camera.fov * _D2R / 2), hy = cy + Math.tan(e.x) * pxd;
     o2.save(); o2.translate(cx, hy); o2.rotate(-e.z); o2.strokeStyle = '#ffffffcc'; o2.lineWidth = 2; o2.beginPath(); o2.moveTo(-140, 0); o2.lineTo(-40, 0); o2.moveTo(40, 0); o2.lineTo(140, 0); o2.stroke(); o2.restore();
     o2.strokeStyle = '#fff'; o2.lineWidth = 2; o2.beginPath(); o2.arc(cx, cy, 12, 0, 7); o2.stroke(); }
-  o2.font = '700 13px "JetBrains Mono", monospace'; const T = 118;
-  out(`${Math.round(RD.vel.length() * 3.6)} км/ч`, SW - 140, cy - 10, 'right', RD.stall ? '#ff5a4a' : '#fff'); out(`${Math.round(RD.pos.y)} м`, SW - 140, cy + 10, 'right');
-  out(`ГАЗ ${Math.round(stickThr() * 100)}%`, 110, SH - 26); out(`АКБ ${Math.round(RD.bat * 100)}%`, 110, T); out(`⌂ ${(RD.pos.distanceTo(RS.start) / 1000).toFixed(1)} км`, 110, T + 18); out(`запас ${RD.stock}`, 110, T + 36);
+  o2.font = '700 13px "JetBrains Mono", monospace'; const T = 78, RX = SW - 14, RY = 2 * Math.min(54, SH * .14) + 44;
+  out(`${Math.round(RD.vel.length() * 3.6)} км/ч`, RX, RY, 'right', RD.stall ? '#ff5a4a' : '#fff'); out(`${Math.round(RD.pos.y)} м`, RX, RY + 18, 'right');
+  out(`АКБ ${Math.round(RD.bat * 100)}%`, 14, T); out(`ГАЗ ${Math.round(stickThr() * 100)}%`, 14, T + 18); out(`запас ${RD.stock}`, 14, T + 36); out(`⌂ ${(RD.pos.distanceTo(RS.start) / 1000).toFixed(1)} км`, RX, RY + 36, 'right');
   out(RD.stab ? 'СТАБ' : 'РУЧН', cx, 64, 'center');
   if (RD.stall && (performance.now() / 300 | 0) % 2) { o2.font = '800 16px "JetBrains Mono", monospace'; out('СВАЛИВАНИЕ', cx, cy + 60, 'center', '#ff5a4a'); }
 }
@@ -670,21 +679,21 @@ function toggleNight() { night = !night; store.set('pvo-night', night ? '1' : '0
 
 // ---------- тепловизор на турели ДШК ----------
 const SIGHT_H = .3;   // высота линии прицеливания над осью ствола (как в models.js)
-const thermal = { rt: new THREE.WebGLRenderTarget(320, 240, { type: THREE.HalfFloatType }), cam: new THREE.PerspectiveCamera(8, 4 / 3, 1, 9000), mon: new THREE.Group(), hot: new THREE.Scene(), warm: new THREE.Scene(), frame: 0 };
+const thermal = { fx: new THREE.Scene(), rt: new THREE.WebGLRenderTarget(320, 240, { type: THREE.HalfFloatType }), cam: new THREE.PerspectiveCamera(8, 4 / 3, 1, 9000), mon: new THREE.Group(), hot: new THREE.Scene(), warm: new THREE.Scene(), frame: 0 };
 thermal.hot.overrideMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
 thermal.warm.overrideMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(.42, .42, .42) });
 const coldMat = new THREE.MeshLambertMaterial({ color: 0x8a8a8a, emissive: new THREE.Color(.04, .04, .04) });   // фон: здания и земля тёмно-серые, рельеф от луны
-const thermalScreen = new THREE.ShaderMaterial({ uniforms: { tMap: { value: thermal.rt.texture }, uTime: { value: 0 }, uBoost: { value: 1 } }, toneMapped: false,
+const thermalScreen = new THREE.ShaderMaterial({ uniforms: { tMap: { value: thermal.rt.texture }, uTime: { value: 0 }, uBoost: { value: 1 }, uCross: { value: 1 } }, toneMapped: false,
   vertexShader: '#include <common>\n#include <logdepthbuf_pars_vertex>\nvarying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);\n#include <logdepthbuf_vertex>\n}',
   fragmentShader: `#include <logdepthbuf_pars_fragment>
-    uniform sampler2D tMap; uniform float uTime, uBoost; varying vec2 vUv;
+    uniform sampler2D tMap; uniform float uTime, uBoost, uCross; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
       #include <logdepthbuf_fragment>
       vec2 uv = vUv; float l = dot(texture2D(tMap, uv).rgb, vec3(.333)); l = clamp(l * 3.2, 0., 1.); l = pow(l, .75);
       l += (h(floor(uv * vec2(320., 240.)) + fract(uTime)) - .5) * .07; l *= .93 + .07 * sin(uv.y * 720.);
       vec2 d = abs(uv - .5); float ch = ((d.x < .0035 && d.y > .03 && d.y < .16) || (d.y < .0045 && d.x > .022 && d.x < .12)) ? 1. : 0.;
-      vec3 c = mix(vec3(l), vec3(1., .55, .1), ch); c *= 1. - dot(uv - .5, uv - .5) * .9;
+      vec3 c = mix(vec3(l), vec3(1., .55, .1), ch * uCross); c *= 1. - dot(uv - .5, uv - .5) * .9;
       gl_FragColor = vec4(c * uBoost, 1.); }` });
 function buildThermal() {
   const m = thermal.mon, body = new THREE.MeshStandardMaterial({ color: 0x1c1e1f, roughness: .7, metalness: .3 });
@@ -713,22 +722,35 @@ function renderThermal() {
   placeMonitor(); thermalScreen.uniforms.uTime.value = performance.now() / 1000; thermalScreen.uniforms.uBoost.value = composer && QUALS[qi].post ? 2.4 : 1;
   if (thermal.frame++ % 2) return;
   const c = thermal.cam; truck.gunPitchG.updateWorldMatrix(true, false); c.position.copy(truck.gunPitchG.localToWorld(new V3(0, SIGHT_H, -.5))); truck.gunPitchG.getWorldQuaternion(c.quaternion); c.updateMatrixWorld();
-  const au = renderer.shadowMap.autoUpdate, fog = scene.fog, hid = [sky, sunGlow, nightFx, muzzleFlash, tracerMesh, thermal.mon, getRunwayLights(), ...FX.map(f => f.s)].filter(Boolean).filter(o => o.visible);
+  thermalPass(c, thermal.rt);
+}
+function thermalPass(c, rt) {
+  const au = renderer.shadowMap.autoUpdate, fog = scene.fog, hid = [sky, sunGlow, nightFx, muzzleFlash, tracerMesh, thermal.mon, specks, cable.line, getRunwayLights(), ...FX.map(f => f.s)].filter(Boolean).filter(o => o.visible);
   renderer.shadowMap.autoUpdate = false; scene.fog = null; for (const o of hid) o.visible = false;
-  const dm = drones.filter(d => !d.dead).map(d => d.mesh), mm = missiles.map(m => m.mesh);
-  for (const o of [...dm, ...mm, ...carMeshes]) o.visible = false;
+  const dm = drones.filter(d => !d.dead).map(d => d.mesh), mm = missiles.map(m => m.mesh), own = [IC.mesh, RD.mesh].filter(o => o && o.visible), warmO = [...carMeshes, ...allies.map(a => a.root)];
+  for (const o of [...dm, ...mm, ...own, ...warmO]) o.visible = false;
   scene.overrideMaterial = coldMat; const bg = scene.background; scene.background = new THREE.Color(0x050505);
-  renderer.setRenderTarget(thermal.rt); renderer.clear(); renderer.render(scene, c);
+  renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, c);
   scene.overrideMaterial = null; scene.background = bg; scene.fog = fog;
-  for (const o of [...dm, ...mm, ...carMeshes]) o.visible = true;
-  // горячие цели: моторы БПЛА, ракеты, трассеры; тёплые — машины
+  for (const o of [...dm, ...mm, ...own, ...warmO]) o.visible = true;
+  // горячие: моторы БПЛА, ракеты, трассеры, свой дрон; тёплые: машины и люди; огонь — как есть
   const ac = renderer.autoClear; renderer.autoClear = false;
-  const back = []; for (const o of [...dm, ...mm]) { back.push([o, o.parent]); thermal.hot.add(o); }
+  const back = []; for (const o of [...dm, ...mm, ...own]) { back.push([o, o.parent]); thermal.hot.add(o); }
   tracerMesh.visible = true; thermal.hot.add(tracerMesh); renderer.render(thermal.hot, c);
   for (const [o, par] of back) par.add(o); scene.add(tracerMesh);
-  for (const m of carMeshes) thermal.warm.add(m); renderer.render(thermal.warm, c); for (const m of carMeshes) scene.add(m);
+  const wb = []; for (const o of warmO) { wb.push([o, o.parent]); thermal.warm.add(o); } renderer.render(thermal.warm, c); for (const [o, par] of wb) par.add(o);
+  const fire = FX.filter(f => f.kind === 'fire' || f.kind === 'flash' || f.kind === 'spark' || f.kind === 'debris').map(f => f.s);
+  if (fire.length) { for (const o of fire) { o.visible = true; thermal.fx.add(o); } renderer.render(thermal.fx, c); for (const o of fire) scene.add(o); }
   renderer.autoClear = ac; renderer.setRenderTarget(null); renderer.shadowMap.autoUpdate = au;
   for (const o of hid) o.visible = true;
+}
+const flightThermal = () => night && state === 'play' && (sub === 'fpv' || sub === 'raid') && !(sub === 'fpv' ? IC.dead > 0 : RD.dead > 0);
+const tFull = { rt: new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), scene: new THREE.Scene(), cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
+function renderFlightThermal() {
+  const w = Math.max(320, SW * .6 | 0), h = Math.max(180, SH * .6 | 0); if (tFull.rt.width !== w || tFull.rt.height !== h) tFull.rt.setSize(w, h);
+  if (!tFull.quad) { const m = thermalScreen.clone(); m.uniforms.tMap.value = tFull.rt.texture; m.uniforms.uCross.value = 0; m.depthTest = false; m.depthWrite = false; tFull.mat = m; tFull.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); tFull.quad.position.z = -.5; tFull.quad.frustumCulled = false; tFull.scene.add(tFull.quad); }
+  tFull.mat.uniforms.uTime.value = performance.now() / 1000; tFull.mat.uniforms.uBoost.value = 1;
+  thermalPass(camera, tFull.rt); renderer.render(tFull.scene, tFull.cam);
 }
 const QUALS = [
   { name: 'Низкая', pr: 1, shadow: 0, post: false },
@@ -870,6 +892,7 @@ function holdThrottle(on) { joyL.hold = on; joyL.x = 0; joyL.y = on ? 1 : 0; joy
   el.addEventListener('pointerdown', e => { if (pid !== null) return; pid = e.pointerId; el.setPointerCapture(e.pointerId); lx = e.clientX; ly = e.clientY; });
   el.addEventListener('pointermove', e => { if (e.pointerId !== pid) return; const s = .0042 * (camera.fov / 62) * (720 / Math.max(SH, 300)); look.yaw -= (e.clientX - lx) * s; look.pitch = clamp(look.pitch - (e.clientY - ly) * s, -.35, 1.35); lx = e.clientX; ly = e.clientY; });
   const end = e => { if (e.pointerId === pid) pid = null; }; el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); }
+for (const b of document.querySelectorAll('.ib, .fire')) { const t = b.querySelector('.t'); if (t) Object.defineProperty(b, 'textContent', { get: () => t.textContent, set: v => { t.textContent = v; } }); }
 const fireBtn = $('#bFire');
 fireBtn.addEventListener('pointerdown', e => { e.preventDefault(); W.firing = true; fireBtn.classList.add('on'); fireBtn.setPointerCapture(e.pointerId); });
 for (const ev of ['pointerup', 'pointercancel']) fireBtn.addEventListener(ev, () => { W.firing = false; fireBtn.classList.remove('on'); });
@@ -885,7 +908,7 @@ $('#bReload').addEventListener('click', () => reload());
 $('#bMsl').addEventListener('click', toggleIgla);
 $('#bView').addEventListener('click', () => { view = view === 'fp' ? 'tp' : 'fp'; sfx.click(); });
 $('#bPause').addEventListener('click', pause);
-$('#bSound').addEventListener('click', () => { audio.muted = !audio.muted; $('#bSound').classList.toggle('amber', audio.muted); $('#bSound').textContent = audio.muted ? 'Без звука' : 'Звук'; audio.applyMute(); });
+$('#bSound').addEventListener('click', () => { audio.muted = !audio.muted; $('#bSound').classList.toggle('muted', audio.muted); $('#bSound').setAttribute('aria-label', audio.muted ? 'Звук выключен' : 'Звук'); audio.applyMute(); });
 // РУД и кнопки самолёта
 const thrEl = $('#thr'), thrKnob = $('#thrKnob'), thrFill = $('#thrFill');
 function setThrottleUI(v) { st.thr = clamp(v, 0, 1); const h = thrEl.clientHeight - 26; thrKnob.style.bottom = (st.thr * h) + 'px'; thrFill.style.height = (st.thr * 100) + '%'; thrKnob.textContent = Math.round(st.thr * 100) + '%'; }
@@ -898,7 +921,13 @@ function cycleFlaps() { st.flaps = (st.flaps + 1) % 3; planeButtons(); sfx.click
 function planeButtons() { $('#bGear').textContent = st.gear ? 'Шасси ▼' : 'Шасси ▲'; $('#bGear').classList.toggle('on', st.gear); $('#bFlaps').textContent = 'Закр ' + ['0°', '15°', '30°'][st.flaps]; $('#bFlaps').classList.toggle('amber', st.flaps > 0); $('#bBrake').classList.toggle('amber', st.brake); }
 $('#bGear').addEventListener('click', toggleGear); $('#bFlaps').addEventListener('click', cycleFlaps);
 { const b = $('#bBrake'); b.addEventListener('pointerdown', e => { e.preventDefault(); st.brake = true; planeButtons(); }); for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => { st.brake = false; planeButtons(); }); }
-function setupControls() {
+function setupControls() { setupControls0(); layout(); }
+function layout() {   // позиции задаёт CSS по раскладке: «наземная» или «полёт»
+  for (const el of [$('#rbtns'), $('#weap'), fireBtn, $('#joyL')]) el.removeAttribute('style');
+  fireBtn.classList.remove('plane'); document.body.dataset.lay = sub === 'fpv' || sub === 'raid' ? 'flight' : 'ground';
+  $('#weap').hidden = document.body.dataset.lay === 'flight';
+}
+function setupControls0() {
   const pl = mode === 'plane', fp = mode === 'op' && sub === 'fpv';
   if (mode === 'raid') { raidControls(); return; }
   if (mode === 'op') {
@@ -923,14 +952,14 @@ function setupControls() {
 function subButtons() {
   if (mode === 'raid') {
     const fl = sub === 'raid';
-    $('#bExit').textContent = fl ? 'Вернуться' : `Пуск «Налётчика» · ${RD.stock}`; $('#bExit').classList.toggle('on', !fl && RD.stock > 0);
-    $('#bMsl').hidden = !fl; $('#bMsl').textContent = RD.stab ? 'Режим: СТАБ' : 'Режим: РУЧН'; $('#bReload').hidden = fl; fireBtn.textContent = fl ? 'ПОДРЫВ' : 'ОГОНЬ';
+    $('#bExit').textContent = fl ? 'Вернуться' : `Пуск · ${RD.stock}`; $('#bExit').classList.toggle('on', !fl && RD.stock > 0);
+    $('#bMsl').hidden = !fl; $('#bMsl').textContent = RD.stab ? 'СТАБ' : 'РУЧН'; $('#bReload').hidden = fl; fireBtn.textContent = fl ? 'ПОДРЫВ' : 'ОГОНЬ';
     $('#wName').textContent = fl ? '«Налётчик»' : WEAP.ak.name; return;
   }
   if (mode === 'op') {
     const fp = sub === 'fpv';
-    $('#bExit').textContent = fp ? 'Вернуться' : `Взлёт FPV · ${OP.stock}`; $('#bExit').classList.toggle('on', !fp && OP.stock > 0);
-    $('#bMsl').textContent = fp ? (IC.acro ? 'Режим: АКРО' : 'Режим: СТАБ') : (OP.link === 'fiber' ? 'Связь: оптоволокно' : 'Связь: радио');
+    $('#bExit').textContent = fp ? 'Вернуться' : `Взлёт · ${OP.stock}`; $('#bExit').classList.toggle('on', !fp && OP.stock > 0);
+    $('#bMsl').textContent = fp ? (IC.acro ? 'АКРО' : 'СТАБ') : (OP.link === 'fiber' ? 'Оптоволокно' : 'Радио');
     $('#bMsl').classList.toggle('on', false); $('#bReload').hidden = fp; fireBtn.textContent = fp ? 'ПОДРЫВ' : 'ОГОНЬ';
     $('#wName').textContent = fp ? `Перехватчик · ${IC.link === 'fiber' ? 'оптоволокно' : 'радио 5,8 ГГц'}` : WEAP.ak.name;
     return;
@@ -939,10 +968,10 @@ function subButtons() {
   $('#bMsl').textContent = mode === 'plane' ? 'Ракета ' + UP.msl : msl ? (sub === 'truck' ? 'К ДШК' : 'К автомату') : 'ПЗРК ' + UP.msl;
   $('#bMsl').classList.toggle('on', msl); $('#bMsl').classList.toggle('amber', mode === 'plane' && MSL.lockT >= LOCK_TIME);
   fireBtn.textContent = msl ? 'ПУСК' : 'ОГОНЬ';
-  if (msl) { $('#wName').textContent = '9К38 «Игла» · ракет ' + UP.msl; $('#bReload').hidden = true; $('#joyLab').textContent = sub === 'truck' ? 'Газ ↑ · тормоз ↓ · руль ↔' : 'Ходьба'; $('#bExit').textContent = sub === 'truck' ? 'Спрыгнуть' : player.pos.distanceTo(truck.pos) < 7 ? 'Сесть в пикап' : 'Пикап далеко'; return; }
+  if (msl) { $('#wName').textContent = '9К38 «Игла» · ракет ' + UP.msl; $('#bReload').hidden = true; $('#joyLab').textContent = sub === 'truck' ? 'Газ ↑ · тормоз ↓ · руль ↔' : 'Ходьба'; $('#bExit').textContent = sub === 'truck' ? 'Спрыгнуть' : player.pos.distanceTo(truck.pos) < 7 ? 'В пикап' : 'Пикап далеко'; return; }
   if (mode === 'plane') { $('#wName').textContent = WEAP.air.name; $('#bReload').hidden = true; $('#joyLab').textContent = ''; return; }
   const near = sub === 'foot' && player.pos.distanceTo(truck.pos) < 7;
-  $('#bExit').textContent = sub === 'truck' ? 'Спрыгнуть' : near ? 'Сесть в пикап' : 'Пикап далеко';
+  $('#bExit').textContent = sub === 'truck' ? 'Спрыгнуть' : near ? 'В пикап' : 'Пикап далеко';
   $('#bExit').classList.toggle('on', near);
   $('#bReload').hidden = sub !== 'foot';
   $('#wName').textContent = sub === 'truck' ? WEAP.mg.name : WEAP.ak.name;
@@ -1078,6 +1107,7 @@ function updCamera(dt) {
   if (igla.visible) { const k = W.iglaT > 0 ? Math.sin(Math.min(1, (3.2 - W.iglaT) / 3.2) * Math.PI) : 0, bob = sub === 'foot' ? Math.sin(player.bob * 2) * .005 : 0;
     igla.position.set(k * .12, -k * .45 + bob, k * .2); igla.rotation.set(-k * .5, 0, k * .3); iglaLamp(igla, MSL.target ? (MSL.lockT >= LOCK_TIME ? 2 : 1) : 0); }
   if (IC.mesh) { IC.mesh.visible = mode === 'op' && (IC.on ? sub !== 'fpv' : OP.stock > 0); if (!IC.on && OP.pad) { IC.mesh.position.copy(OP.pad); IC.mesh.quaternion.setFromAxisAngle(Y, OP.yaw); } }
+  if (shake > 0) { camera.position.add(new V3(R2(), R2(), R2()).multiplyScalar(shake * .18)); camera.rotateZ(R2() * shake * .025); shake = Math.max(0, shake - dt * 2.4); }
   camera.updateProjectionMatrix();
   sky.position.copy(camera.position);
   const fx0 = Math.round(camera.position.x / 8) * 8, fz0 = Math.round(camera.position.z / 8) * 8;
@@ -1238,7 +1268,7 @@ const audio = { ctx: null, master: null, out: null, verbIn: null, echoIn: null, 
     if (this.icV) { const v = this.icV, on = state === 'play' && mode === 'op' && IC.on;
       if (on) { this.setPos(v.p, IC.pos); const f = v.f0 * (.7 + IC.motor * 2.2); for (const [o, k] of v.os) o.frequency.setTargetAtTime(f * k, t, .03); v.g.gain.setTargetAtTime(IC.dead > 0 ? 0 : .5, t, .05); v.air.frequency.setTargetAtTime(this.airCut(IC.pos.distanceTo(me)), t, .1); }
       else v.g.gain.setTargetAtTime(0, t, .1);
-      this.hiss.gain.setTargetAtTime(on && sub === 'fpv' && IC.link === 'radio' ? .02 + Math.pow(1 - IC.sig, 1.5) * .35 + (IC.dead > 0 ? .3 : 0) : 0, t, .05); }
+      const hs = on && sub === 'fpv' && IC.link === 'radio' ? .02 + Math.pow(clamp(1 - IC.sig, 0, 1), 1.5) * .35 + (IC.dead > 0 ? .3 : 0) : 0; this.hiss.gain.setTargetAtTime(Number.isFinite(hs) ? hs : 0, t, .05); }
     const e = this.eng; let f = 0, g = 0, clat = 0, road = 0, wind = 0, lp = 500;
     if (state === 'play' && mode === 'mog') {
       const spd = Math.abs(truck.v), thr = Math.abs(joyL.y), gear = clamp(Math.floor(spd / 7.5) + 1, 1, 5), rpm = 820 + clamp((spd - (gear - 1) * 7.5) / 7.5, 0, 1) * 2300 * (gear > 1 ? .8 : 1) + (gear > 1 ? 700 : 0) + thr * 350;
@@ -1293,7 +1323,7 @@ const sfx = {
     if (kind === 'mg') {   // ДШК: хлёсткий щелчок, плотное тело, тяжёлый удар, эхо от домов
       a.burst({ g: .9, hp: 2400, dur: .012, rate: r });
       a.burst({ g: 1.0, bp: 800 * r, q: .8, dur: .19, verb: .55, echo: .55 });
-      a.burst({ g: .7, lp: 1400, sweep: .15, dur: .3, brown: true, verb: .4 });
+      a.burst({ g: .7, lp: 1400, sweep: .15, dur: .3, brown: true, verb: .4 }); a.burst({ g: .9, lp: 260, dur: .14, brown: true });
       a.tone({ f0: 105 * r, f1: 34, g: .9, dur: .24 });
       if (Math.random() < .5) { const at = .3 + Math.random() * .35; a.burst({ g: .07, bp: 5200 + Math.random() * 1500, q: 14, dur: .05, at }); a.tone({ f0: 3600 + Math.random() * 1500, g: .03, dur: .08, at: at + .05 }); }
       a.burst({ g: .25, lp: 300, dur: .9, brown: true, at: .12, attack: .05, echo: .3 });
@@ -1315,15 +1345,18 @@ const sfx = {
     a.burst({ g: heavy ? 1.1 : .7, bp: heavy ? 700 : 1300, q: .8, dur: heavy ? .2 : .1, at, dest: air, echo: .5, verb: .4 }); a.tone({ f0: heavy ? 95 : 150, f1: 40, g: heavy ? .8 : .45, dur: .2, at, dest: air });
   },
   boom(pos, big = 1) {
-    const a = audio; if (!a.ctx) return; const d = pos.distanceTo(camera.position), at = Math.min(4, d / 343);
-    const p = a.panner(30); a.setPos(p, pos); const air = a.ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = a.airCut(d) * .6; air.connect(p);
-    const send = a.ctx.createGain(); send.gain.value = clamp(.4 + d / 2000, .4, 1.2); air.connect(send); send.connect(a.verbIn);
-    const k = clamp(big, .3, 2.5);
-    if (d < 700) a.burst({ g: 1.2 * k, hp: 1200, dur: .03, at, dest: air });
-    a.burst({ g: 1.6 * k, lp: 1400, sweep: .1, dur: 1.2 + k * .5, brown: true, at, dest: air, attack: .004 });
-    a.tone({ f0: 62, f1: 24, g: 1.3 * k, dur: .9 + k * .4, at, dest: air });
-    a.burst({ g: .6 * k, lp: 240, dur: 2.6 + k, brown: true, at: at + .08, dest: air, attack: .15 });
-    if (d < 400) for (let i = 0; i < 10; i++) a.burst({ g: .18 * k, hp: 2500, dur: .006 + Math.random() * .01, at: at + .2 + Math.random() * 1.4, dest: air });
+    const a = audio; if (!a.ctx) return; const d = pos.distanceTo(camera.position), at = Math.min(5, d / 343), k = clamp(big, .3, 2.5);
+    const p = a.panner(40); a.setPos(p, pos); const air = a.ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = a.airCut(d) * .7; air.connect(p);
+    const send = a.ctx.createGain(); send.gain.value = clamp(.5 + d / 1500, .5, 1.4); air.connect(send); send.connect(a.verbIn);
+    const ech = a.ctx.createGain(); ech.gain.value = .8; air.connect(ech); ech.connect(a.echoIn);
+    if (d < 1200) { a.burst({ g: 1.8 * k, hp: 700, dur: .045, at, dest: air }); a.burst({ g: 1.2 * k, bp: 2400, q: .5, dur: .12, at, dest: air }); }   // ударная волна: резкий хлопок
+    a.burst({ g: 2.2 * k, lp: 2200, sweep: .06, dur: 1.4 + k * .7, brown: true, at, dest: air, attack: .003 });   // тело взрыва
+    a.tone({ f0: 70, f1: 22, g: 1.9 * k, dur: 1.3 + k * .5, at, dest: air });   // инфранизкий удар
+    a.tone({ f0: 42, f1: 16, g: 1.4 * k, dur: 2.2 + k * .6, at: at + .02 });
+    a.burst({ g: 1.0 * k, lp: 200, dur: 4 + 2 * k, brown: true, at: at + .1, dest: air, attack: .25 });   // раскат
+    for (const [dt, g] of [[.32, .75], [.71, .5], [1.25, .34], [1.9, .22]]) a.burst({ g: g * k, lp: 520, dur: 1.4, brown: true, at: at + dt + Math.random() * .1, dest: air, attack: .05 });   // эхо от домов
+    if (d < 600) for (let i = 0; i < 22; i++) a.burst({ g: (.14 + Math.random() * .16) * k, hp: 2200 + Math.random() * 2500, dur: .006 + Math.random() * .014, at: at + .35 + Math.random() * 2.4, dest: air });   // осыпь обломков
+    if (d < 90) a.tone({ f0: 4300, g: .025 * k, dur: 2.8, at: at + .05 });   // звон в ушах вблизи
   },
   tick() { const a = audio; a.tone({ f0: 2850, g: .06, dur: .07 }); a.tone({ f0: 4150, g: .04, dur: .05 }); a.burst({ g: .08, hp: 3000, dur: .01 }); },
   click() { audio.burst({ g: .2, bp: 3500, q: 4, dur: .025 }); },
@@ -1405,7 +1438,7 @@ function drawOverlay() {
   else if (W.zoom && view === 'fp') drawScope(cx, cy, sub === 'truck' ? WEAP.mg : WEAP.ak);
   else { for (const [a, b] of [[[-16, 0], [-6, 0]], [[6, 0], [16, 0]], [[0, 6], [0, 16]]]) { o2.beginPath(); o2.moveTo(cx + a[0], cy + a[1]); o2.lineTo(cx + b[0], cy + b[1]); o2.stroke(); } o2.fillStyle = '#ff5a4a'; o2.fillRect(cx - 1.5, cy - 1.5, 3, 3); }
   // радар
-  const R = 54, rx = SW - 18 - R, ry = 64 + R;
+  const R = Math.min(54, SH * .14), rx = SW - 12 - R, ry = 10 + R;
   o2.fillStyle = '#0d1219cc'; o2.strokeStyle = '#ffffff33'; o2.lineWidth = 1; o2.beginPath(); o2.arc(rx, ry, R, 0, 7); o2.fill(); o2.stroke();
   o2.beginPath(); o2.arc(rx, ry, R / 2, 0, 7); o2.stroke(); o2.beginPath(); o2.moveTo(rx, ry - R); o2.lineTo(rx, ry - R + 8); o2.stroke();
   const camF = camera.getWorldDirection(new V3()), hd = Math.atan2(camF.x, -camF.z), base = sub === 'fpv' ? IC.pos : sub === 'raid' ? RD.pos : truckOrPlayer(), rr = mode === 'plane' ? 8000 : 4000;
@@ -1501,7 +1534,7 @@ function loop(t) {
   const rl = getRunwayLights(); if (rl) rl.visible = Math.hypot(camera.position.x - AIR.x, camera.position.z - AIR.z) < 15000;
   audio.tickVoices();
   if (muzzleFlash.visible) { muzzleLight.position.copy(muzzleFlash.position); muzzleLight.intensity = 60 + Math.random() * 60; } else muzzleLight.intensity = 0;
-  updSpecks(); renderThermal(); renderFrame(); drawOverlay();
+  updSpecks(); renderThermal(); if (flightThermal()) renderFlightThermal(); else renderFrame(); drawOverlay();
   requestAnimationFrame(loop);
 }
 
@@ -1515,6 +1548,6 @@ function loop(t) {
   truckPhysics(0, 0, 0); updCamera(.016); view = 'fp';
   $('#load').hidden = true; state = 'menu'; renderMenu(); show('menu'); checkRotate();
   requestAnimationFrame(loop);
-  if (location.search.includes('debug')) window.__g = { st, truck, player, look, drones, W, joyL, joyR, input, step: (sec, h = 1 / 60) => { for (let t = 0; t < sec; t += h) { if (sub === 'fpv') icTick(h, 0, 0, 0, 0); else if (sub === 'raid') rdTick(h, 0, 0); else if (sub === 'foot') footTick(h, 0, 0); allyTick(h); weaponTick(h); updDrones(h); updBullets(h); updCable(h); } }, get shots() { return W.shots; }, startGame, spawnUav, spawnFpv, IC, OP, RD, RS, launchRaid, rdDetonate, allies, get allyKills() { return allyKills; }, cars, launchIC, icDetonate, cycleScope, get mag() { return W.mag; }, missiles, MSL, get UP() { return UP; }, launchMissile, toggleIgla, toggleNight, get night() { return night; }, thermal, igla, openUpgrade, get qi() { return qi; }, setQ: v => { qi = v; applyQuality(true); }, get composer() { return composer; }, scene, camera, renderer, sun, pickUpgrade, get upPool() { return upPool; }, get state() { return state; }, get sub() { return sub; }, toggleExit, get hp() { return hp; }, get score() { return score; }, setView: v => { view = v; } };
+  if (location.search.includes('debug')) window.__g = { st, truck, player, look, drones, W, joyL, joyR, input, step: (sec, h = 1 / 60) => { for (let t = 0; t < sec; t += h) { if (sub === 'fpv') icTick(h, 0, 0, 0, 0); else if (sub === 'raid') rdTick(h, 0, 0); else if (sub === 'foot') footTick(h, 0, 0); allyTick(h); weaponTick(h); updDrones(h); updBullets(h); updCable(h); } }, get shots() { return W.shots; }, boom: (x, y, z, k) => explosion(new V3(x, y, z), k), startGame, spawnUav, spawnFpv, IC, OP, RD, RS, launchRaid, rdDetonate, allies, get allyKills() { return allyKills; }, cars, launchIC, icDetonate, cycleScope, get mag() { return W.mag; }, missiles, MSL, get UP() { return UP; }, launchMissile, toggleIgla, toggleNight, get night() { return night; }, thermal, igla, openUpgrade, get qi() { return qi; }, setQ: v => { qi = v; applyQuality(true); }, get composer() { return composer; }, scene, camera, renderer, sun, pickUpgrade, get upPool() { return upPool; }, get state() { return state; }, get sub() { return sub; }, toggleExit, get hp() { return hp; }, get score() { return score; }, setView: v => { view = v; } };
   if ('serviceWorker' in navigator && window.isSecureContext && !window.Capacitor && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
