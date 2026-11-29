@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Контуры объектов</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#121417">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -66,6 +73,7 @@ button:focus-visible,.btn:focus-within,.chk:focus-within{outline:2px solid var(-
     <button id="flip">Сменить камеру</button>
     <label class="chk"><input type="checkbox" id="fill" checked>Заливка</label>
     <label class="btn">Фото/видео<input type="file" class="file" accept="image/*,video/*"></label>
+    <button class="primary" id="install" hidden>Установить</button>
   </div>
   <div class="chips" id="chips" aria-label="Найдено (нажмите, чтобы скрыть)"></div>
   <p class="hint">«Объекты» — 20 классов: люди, машины, автобусы, мотоциклы, велосипеды, поезда, самолёты, лодки, кошки, собаки, птицы, лошади, коровы, овцы, стулья, столы, диваны, растения, бутылки, мониторы. «Люди» — точнее обводит каждого человека отдельно (до 5). Всё считается на устройстве, видео никуда не отправляется.</p>
@@ -318,6 +326,21 @@ document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click'
   found = new Map(); renderChips();
   try { await ensureModel(); dirty = true; } catch {}
 }));
+
+// ---------- установка как приложение ----------
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW:', e));
+}
+let installEvt = null;
+const installBtn = $('#install');
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; installBtn.hidden = false; });
+installBtn.addEventListener('click', async () => {
+  if (!installEvt) return;
+  installEvt.prompt();
+  await installEvt.userChoice.catch(() => {});
+  installEvt = null; installBtn.hidden = true;
+});
+window.addEventListener('appinstalled', () => { installBtn.hidden = true; status('Приложение установлено — ищите иконку «Контуры» на рабочем столе.'); });
 }
 </script>
 </body>
