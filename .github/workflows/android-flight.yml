@@ -49,7 +49,7 @@ jobs:
         run: |
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's#<activity#<activity android:screenOrientation="sensorLandscape"#' "$M"
-          grep -q 'screenOrientation="portrait"' "$M"
+          grep -q 'screenOrientation="sensorLandscape"' "$M"
           RES=android/app/src/main/res
           rm -rf "$RES/mipmap-anydpi-v26"
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
