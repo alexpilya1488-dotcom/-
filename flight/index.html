@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Небо Москвы</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0e1622">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Небо Москвы">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: спокойная авиационная точность, как в настоящей кабине
+   IDEA: приборная доска — тёмные панели, белая маркировка, зелёные и янтарные сигналы
+   PICTURE: живая 3D-Москва за стеклом кабины, штурвал и приборы в кадре
+   COLOUR and TYPE: графит панелей, белый, авиационный зелёный #5df08a, янтарь #ffb547, красный #ff5a4a; Manrope + JetBrains Mono для цифр
+   LAYOUT: сцена во весь экран; слева РУД, справа штурвал-джойстик, сверху задание и навигация */
+:root{--ink:#f2f4f7;--mute:#a7b0bf;--panel:#11161ee6;--line:#ffffff24;--ok:#5df08a;--amber:#ffb547;--red:#ff5a4a;--sky:#7cc8ff;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0e1622;color:var(--ink);font:15px/1.45 Manrope,system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.hud{position:fixed;inset:0;pointer-events:none}
+.hud[hidden],.screen[hidden],.ctl[hidden]{display:none}
+.top{position:absolute;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:6px 12px;max-width:calc(100vw - 220px)}
+.obj{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav{display:flex;align-items:center;gap:6px;color:var(--amber);font-size:14px;white-space:nowrap}
+.nav[hidden]{display:none}
+.nav svg{width:22px;height:22px;transition:none}
+.read{position:absolute;top:calc(env(safe-area-inset-top) + 8px);left:calc(env(safe-area-inset-left) + 10px);display:grid;grid-template-columns:auto auto;gap:0 8px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 10px;font-size:13px}
+.read b{color:var(--ok);font-weight:700;text-align:right}
+.read span{color:var(--mute)}
+.warn{position:absolute;top:32%;left:50%;transform:translateX(-50%);font:800 22px Manrope,system-ui;color:var(--red);text-shadow:0 2px 10px #000;letter-spacing:.04em;white-space:nowrap}
+.warn.amber{color:var(--amber)}
+.tr{position:absolute;top:calc(env(safe-area-inset-top) + 8px);right:calc(env(safe-area-inset-right) + 10px);display:flex;gap:6px;pointer-events:auto}
+.btn{pointer-events:auto;min-width:44px;min-height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:700 13px Manrope,system-ui;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+.btn.on{border-color:var(--ok);color:var(--ok)}
+.btn.amber{border-color:var(--amber);color:var(--amber)}
+.btn:active{transform:translateY(1px)}
+.btn:focus-visible,.big:focus-visible,.card:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.ctl{position:fixed;inset:0;pointer-events:none}
+.thr{position:absolute;left:calc(env(safe-area-inset-left) + 14px);bottom:calc(env(safe-area-inset-bottom) + 14px);width:64px;height:min(46vh,230px);pointer-events:auto;touch-action:none}
+.thr .track{position:absolute;inset:0 14px;border-radius:12px;background:#0b0f16d9;border:1px solid var(--line);overflow:hidden}
+.thr .fill{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(#ffb547,#ff7a3a)}
+.thr .knob{position:absolute;left:0;right:0;height:26px;border-radius:8px;background:#e9edf3;box-shadow:0 2px 8px #0008;display:grid;place-items:center;color:#111;font:700 11px "JetBrains Mono",monospace}
+.thr .lab{position:absolute;top:-22px;left:0;right:0;text-align:center;font-size:12px;color:var(--mute);font-weight:700}
+.lbtns{position:absolute;left:calc(env(safe-area-inset-left) + 88px);bottom:calc(env(safe-area-inset-bottom) + 14px);display:grid;gap:8px;pointer-events:auto}
+.joy{position:absolute;right:calc(env(safe-area-inset-right) + 18px);bottom:calc(env(safe-area-inset-bottom) + 18px);width:min(40vh,170px);height:min(40vh,170px);border-radius:50%;background:radial-gradient(circle,#ffffff10 0 30%,#0b0f16b0 31%);border:1px solid var(--line);pointer-events:auto;touch-action:none}
+.joy::before,.joy::after{content:"";position:absolute;background:#ffffff1f}
+.joy::before{left:50%;top:10%;bottom:10%;width:1px}.joy::after{top:50%;left:10%;right:10%;height:1px}
+.joy .stick{position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#f4f6f9,#9aa3b2);box-shadow:0 4px 14px #000a}
+.joy .lab{position:absolute;top:-22px;left:0;right:0;text-align:center;font-size:12px;color:var(--mute);font-weight:700}
+.screen{position:fixed;inset:0;display:grid;place-items:center;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 16px);background:linear-gradient(#0b1220d9,#0b1220f2);overflow:auto;touch-action:pan-y}
+.box{width:min(980px,100%);display:grid;gap:14px}
+h1{font:800 clamp(30px,6vw,48px)/1.05 Manrope,system-ui;margin:0;letter-spacing:-.01em}
+h1 em{font-style:normal;color:var(--amber)}
+h2{font:800 clamp(24px,5vw,34px)/1.1 Manrope,system-ui;margin:0}
+.sub{color:var(--mute);margin:0;max-width:70ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:10px}
+.card{text-align:left;background:#121a27;border:1px solid var(--line);border-radius:16px;padding:14px;color:var(--ink);cursor:pointer;font:inherit;display:grid;gap:4px;min-height:44px}
+.card:hover{border-color:#ffffff55}
+.card b{font-size:16px}
+.card span{color:var(--mute);font-size:13px}
+.card .best{color:var(--amber);font-size:12px;font-weight:700}
+.big{font:800 17px Manrope,system-ui;min-height:52px;padding:0 26px;border-radius:14px;border:0;background:var(--amber);color:#1b1104;cursor:pointer}
+.ghost{font:700 15px Manrope,system-ui;min-height:48px;padding:0 20px;border-radius:14px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.keys{color:var(--mute);font-size:13px}
+.stars{font-size:34px;color:var(--amber);letter-spacing:4px}
+.load{position:fixed;inset:0;display:grid;place-content:center;gap:10px;text-align:center;background:#0e1622}
+.load[hidden]{display:none}
+.bar{width:220px;height:6px;border-radius:3px;background:#ffffff1a;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--amber)}
+.err{color:var(--red);max-width:40ch}
+@media (max-height:430px){.top{max-width:calc(100vw - 330px)}.warn{top:24%}}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
+</head>
+<body>
+<canvas id="cv" aria-label="Вид из кабины самолёта"></canvas>
+
+<div class="hud" id="hud" hidden>
+  <div class="read mono" id="read"><span>СКОР</span><b id="rSpd">0</b><span>ВЫС</span><b id="rAlt">0</b><span>ВЕРТ</span><b id="rVs">0</b></div>
+  <div class="top"><div class="obj" id="obj">Задание</div><div class="nav mono" id="nav"><svg viewBox="0 0 24 24" id="navArrow"><path d="M12 2l7 18-7-4-7 4z" fill="currentColor"/></svg><span id="navTxt"></span></div></div>
+  <div class="warn" id="warn" hidden></div>
+  <div class="tr">
+    <button class="btn" id="bView" aria-label="Вид">Вид</button>
+    <button class="btn" id="bGyro" aria-label="Гироскоп">Гиро</button>
+    <button class="btn" id="bPause" aria-label="Пауза">❚❚</button>
+  </div>
+</div>
+
+<div class="ctl" id="ctl" hidden>
+  <div class="thr" id="thr"><div class="lab">РУД</div><div class="track"><div class="fill" id="thrFill"></div></div><div class="knob mono" id="thrKnob">0%</div></div>
+  <div class="lbtns">
+    <button class="btn" id="bGear">Шасси ▼</button>
+    <button class="btn" id="bFlaps">Закр 0°</button>
+    <button class="btn" id="bBrake">Тормоз</button>
+  </div>
+  <div class="joy" id="joy"><div class="lab">Штурвал: тангаж ↕ крен ↔</div><div class="stick" id="stick"></div></div>
+</div>
+
+<div class="screen" id="menu" hidden>
+  <div class="box">
+    <h1>Небо <em>Москвы</em></h1>
+    <p class="sub">Лёгкий самолёт с убираемым шасси. Взлетайте с аэродрома, проходите кольца маршрута над Кремлём, Москва-Сити, МГУ и Останкино, сажайте машину мягко.</p>
+    <div class="grid" id="missions"></div>
+    <p class="keys">Телефон: слева — РУД (газ), справа — штурвал: вниз — на себя (нос вверх), в стороны — крен. «Гиро» — управление наклоном телефона. Компьютер: W/S — тангаж, A/D — крен, Shift/Ctrl — газ, B — тормоз, G — шасси, F — закрылки, C — вид, P — пауза.</p>
+  </div>
+</div>
+
+<div class="screen" id="brief" hidden>
+  <div class="box" style="max-width:560px">
+    <h2 id="bTitle">Миссия</h2>
+    <p class="sub" id="bText"></p>
+    <div class="row"><button class="big" id="bStart">Начать</button><button class="ghost" id="bBack">К миссиям</button></div>
+  </div>
+</div>
+
+<div class="screen" id="pause" hidden>
+  <div class="box" style="max-width:520px">
+    <h2>Пауза</h2>
+    <div class="row"><button class="big" id="pResume">Продолжить</button><button class="ghost" id="pRestart">Заново</button><button class="ghost" id="pMenu">Миссии</button></div>
+    <p class="keys" id="pQual"></p>
+  </div>
+</div>
+
+<div class="screen" id="result" hidden>
+  <div class="box" style="max-width:560px">
+    <h2 id="resTitle">Миссия выполнена</h2>
+    <div class="stars" id="resStars"></div>
+    <p class="sub" id="resText"></p>
+    <div class="row"><button class="big" id="resNext">Дальше</button><button class="ghost" id="resRetry">Ещё раз</button><button class="ghost" id="resMenu">Миссии</button></div>
+  </div>
+</div>
+
+<div class="load" id="load"><b>Строю Москву…</b><div class="bar"><i id="loadBar"></i></div><p class="err" id="loadErr" hidden></p></div>
+
+<script>
+window.addEventListener('error', e => { const l = document.getElementById('loadErr'); if (l && !document.getElementById('load').hidden) { l.hidden = false; l.textContent = 'Не удалось запустить 3D: ' + (e.message || 'ошибка'); } });
+</script>
+<script type="module" src="sim.js"></script>
+</body>
+</html>

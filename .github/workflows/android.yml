@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths-ignore:
       - 'game/**'
+      - 'flight/**'
+      - '.github/workflows/android-flight.yml'
       - '.github/workflows/android-game.yml'
   workflow_dispatch:
 

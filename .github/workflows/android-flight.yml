@@ -1,0 +1,85 @@
+name: Flight APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'flight/**'
+      - '.github/workflows/android-flight.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Подготовить проект
+        run: |
+          mkdir -p build/www
+          cp flight/index.html flight/sim.js flight/manifest.webmanifest flight/*.png build/www/
+          cp -r flight/lib build/www/
+          cp package.json build/
+          cat > build/capacitor.config.json <<'JSON'
+          { "appId": "ru.nebomoskvy.flight", "appName": "Небо Москвы", "webDir": "www", "backgroundColor": "#070a12" }
+          JSON
+
+      - name: Установить Capacitor
+        working-directory: build
+        run: npm install
+
+      - name: Создать Android-проект
+        working-directory: build
+        run: npx cap add android
+
+      - name: Иконка, горизонтальный экран, полноэкранный режим
+        working-directory: build
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<activity#<activity android:screenOrientation="sensorLandscape"#' "$M"
+          grep -q 'screenOrientation="portrait"' "$M"
+          RES=android/app/src/main/res
+          rm -rf "$RES/mipmap-anydpi-v26"
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            cp "../flight/android-icons/$d.png" "$RES/mipmap-$d/ic_launcher.png"
+            cp "../flight/android-icons/$d.png" "$RES/mipmap-$d/ic_launcher_round.png"
+          done
+          sed -i 's#<item name="android:background">@null</item>#<item name="android:background">@null</item>\n        <item name="android:windowFullscreen">true</item>#' "$RES/values/styles.xml" || true
+
+      - name: Синхронизировать
+        working-directory: build
+        run: npx cap sync android
+
+      - name: Собрать APK
+        working-directory: build/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../../NeboMoskvy.apk
+
+      - name: Сохранить как артефакт
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeboMoskvy-apk
+          path: NeboMoskvy.apk
+
+      - name: Опубликовать в Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: flight-latest
+          name: Небо Москвы (авиасимулятор)
+          body: Скачайте NeboMoskvy.apk и установите на Android.
+          files: NeboMoskvy.apk
+          make_latest: false
