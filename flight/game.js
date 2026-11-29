@@ -1,4 +1,4 @@
-import { THREE, V3, clamp, D2R, store, tick, setLoad, rnd, renderer, scene, camera, canvasTex, sunDir, sky, sun, riverDist, RIVER_W, ROADS, AIR, RWY_DIR, RWY_LEN, RWY_YAW, rw, hitBuilding, buildWorld, getRunwayLights, updateTreeShadows, sunGlow, hemi, nightU, D2R as _D2R } from './world.js';
+import { THREE, V3, clamp, D2R, store, tick, setLoad, rnd, renderer, scene, camera, canvasTex, sunDir, sky, sun, riverDist, RIVER_W, ROADS, AIR, RWY_DIR, RWY_LEN, RWY_YAW, rw, hitBuilding, buildWorld, getRunwayLights, updateTreeShadows, sunGlow, hemi, nightU, D2R as _D2R, BUILDINGS } from './world.js';
 import { plane, parts, buildPlane, drawInstruments, physics, AC, st, input, setCrashHandler } from './plane.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -6,7 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { buildPickup, buildAK as buildAKModel, buildIgla, iglaLamp, buildMissile, buildGeran, buildGeranJet, buildFpv } from './models.js';
+import { buildPickup, buildAK as buildAKModel, buildIgla, iglaLamp, buildMissile, buildGeran, buildGeranJet, buildFpv, buildInterceptor, buildRoofPost } from './models.js';
 
 const $ = s => document.querySelector(s);
 const ov = $('#ov'), o2 = ov.getContext('2d');
@@ -126,7 +126,7 @@ const WEAP = {
   ak: { name: 'АК-74 5,45 мм', rate: 10, speed: 880, spread: .0042, dmg: 1, reload: 2.4, tracerEvery: 1, kick: .012 },
   air: { name: 'Курсовые пулемёты', rate: 18, speed: 950, spread: .003, dmg: 1.8, tracerEvery: 1, kick: 0 }
 };
-const W = { weapon: 'gun', iglaT: 0, cool: 0, heat: 0, over: false, ammo: 30, reloadT: 0, shots: 0, firing: false, zoom: false, recoil: 0 };
+const W = { mag: 0, weapon: 'gun', iglaT: 0, cool: 0, heat: 0, over: false, ammo: 30, reloadT: 0, shots: 0, firing: false, zoom: false, recoil: 0 };
 const bullets = [];
 const tracerMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(.09, .09, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .62, .25).multiplyScalar(4), toneMapped: false }), 500);
 tracerMesh.frustumCulled = false; tracerMesh.count = 0; scene.add(tracerMesh);
@@ -241,13 +241,14 @@ const UAV_PROTO = new THREE.Group(), FPV_PROTO = new THREE.Group();
 const JET_PROTO = new THREE.Group();
 function buildDroneModels() { buildGeran(UAV_PROTO); buildGeranJet(JET_PROTO); buildFpv(FPV_PROTO); }
 function spawnUav(fast = false) {
-  const center = mode === 'mog' ? truckOrPlayer() : new V3(0, 0, 0);
-  const target = new V3((Math.random() - .5) * 7000, 0, (Math.random() - .5) * 7000);
-  let dir;
-  if (mode === 'mog') { dir = center.clone().sub(target).setY(0).normalize(); dir.applyAxisAngle(Y, (Math.random() - .5) * .8); }
-  else { const a = Math.random() * Math.PI * 2; dir = new V3(Math.cos(a), 0, Math.sin(a)); }
-  const dist = mode === 'mog' ? center.distanceTo(target) + 3500 + Math.random() * 3000 : 9000 + Math.random() * 4000;
-  const pos = target.clone().addScaledVector(dir, dist); pos.y = mode === 'mog' ? 70 + Math.random() * 180 : 150 + Math.random() * 450;
+  const target = new V3((Math.random() - .5) * 6000, 0, (Math.random() - .5) * 6000);   // цели в городе
+  let pos;
+  if (mode !== 'plane') {   // маршрут проходит в 120–800 м от игрока
+    const me = truckOrPlayer(), a = Math.random() * Math.PI * 2, off = 120 + Math.random() * 680;
+    const via = new V3(me.x + Math.cos(a) * off, 0, me.z + Math.sin(a) * off), dir = via.clone().sub(target).setY(0);
+    const L = dir.length(); dir.normalize(); pos = target.clone().addScaledVector(dir, L + 2600 + Math.random() * 2200);
+    pos.y = (mode === 'op' ? Math.max(70, me.y + 25) : 60) + Math.random() * 160;
+  } else { const a = Math.random() * Math.PI * 2; pos = target.clone().add(new V3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(9000 + Math.random() * 4000)); pos.y = 150 + Math.random() * 450; }
   const mesh = (fast ? JET_PROTO : UAV_PROTO).clone(); scene.add(mesh);
   const speed = fast ? 70 : 42 + Math.random() * 10;
   drones.push({ type: 'uav', fast, pos, vel: target.clone().setY(pos.y).sub(pos).normalize().multiplyScalar(speed), speed, alt: pos.y, target, hp: fast ? 8 : 6, r: 2.4, mesh, t: Math.random() * 10, state: 'fly', spin: 0 });
@@ -258,7 +259,7 @@ function spawnFpv() {
   const mesh = FPV_PROTO.clone(); scene.add(mesh);
   drones.push({ type: 'fpv', pos, vel: new V3(), speed: 27 + Math.random() * 8, hp: 1, r: 1.1, mesh, t: Math.random() * 10, state: 'fly', jink: new V3() });
 }
-const truckOrPlayer = () => (mode === 'plane' ? st.pos : sub === 'truck' ? truck.pos.clone().setY(1.6) : player.pos.clone().setY(1.2));
+const truckOrPlayer = () => (mode === 'plane' ? st.pos : sub === 'truck' ? truck.pos.clone().setY(1.6) : player.pos.clone().setY(player.pos.y + 1.2));
 function hitDrone(d, dmg, at) {
   d.hp -= dmg; fx('spark', at.clone(), .8, .35, new V3((Math.random() - .5) * 10, Math.random() * 8, (Math.random() - .5) * 10)); sfx.tick();
   if (d.hp > 0 || d.state !== 'fly') return;
@@ -296,7 +297,7 @@ function updDrones(dt) {
       if (d.jammed) { d.jammed -= dt; d.vel.y -= 9.81 * dt; d.vel.multiplyScalar(1 - dt * .4); d.pos.addScaledVector(d.vel, dt); if (d.pos.y < .5 || hitBuilding(d.pos) || d.jammed <= 0) { explosion(d.pos.clone().setY(Math.max(.5, d.pos.y)), .6); removeDrone(d); kills++; score += 120; } else { d.mesh.position.copy(d.pos); d.mesh.rotation.z += dt * 8; } continue; }
       if (Math.random() < dt * 1.5) d.jink.set((Math.random() - .5) * 14, (Math.random() - .5) * 6, (Math.random() - .5) * 14);
       const desired = to.normalize().multiplyScalar(d.speed * (dist < 120 ? 1.35 : 1)).add(dist > 40 ? d.jink : new V3());
-      if (dist > 200) desired.y += (35 - d.pos.y) * .4;
+      if (dist > 200) desired.y += (Math.max(35, me.y + 12) - d.pos.y) * .4;
       d.vel.lerp(desired, Math.min(1, dt * (dist < 120 ? 2.4 : 1.2))); d.pos.addScaledVector(d.vel, dt);
       if (d.pos.y < .5 || hitBuilding(d.pos)) { explosion(d.pos.clone(), .7); removeDrone(d); continue; }
       d.mesh.position.copy(d.pos); d.mesh.rotation.set(-clamp(d.vel.length() * .02, 0, .6), Math.atan2(-d.vel.x, -d.vel.z), 0);
@@ -308,6 +309,160 @@ function fpvBlast(d) {
   explosion(d.pos.clone(), .8); removeDrone(d);
   const me = truckOrPlayer(), dist = me.distanceTo(d.pos), dmg = Math.round(clamp(55 * (1 - dist / 9), 0, 55) * (sub === 'truck' ? .7 : 1) * UP.armor);
   if (dmg > 0) { hp -= dmg; hurt = 1; flashWarn(`Попадание FPV: −${dmg}`); hud(); if (hp <= 0) gameOver('Вас поразил FPV-дрон'); }
+}
+
+// ---------- оператор FPV-перехватчика ----------
+const OP = { b: null, pad: null, ant: new V3(), yaw: 0, stock: 0, link: 'radio', props: new THREE.Group(), jam: [], wind: new V3() };
+scene.add(OP.props);
+const ICP = { m: 1.1, twr: 5.2, cda: .019, rate: 11, tilt: 1.1, yawRate: 3.2, cable: 8000, range: 4200, fiberDrag: 1.6 };
+const IC = { on: false, link: 'radio', pos: new V3(), vel: new V3(), q: new THREE.Quaternion(), w: new V3(), heading: 0, motor: 0, bat: 1, t: 0, sig: 1, lostT: 0, dead: 0, acro: false,
+  fail: false, held: { t: 0, r: 0, p: 0, y: 0 }, cableLen: 0, broken: false, landed: true, mesh: null, inJam: false };
+const CAM_TILT = new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), 26 * Math.PI / 180);
+const icProto = new THREE.Group();
+const CABLE_MAX = 2400, cable = { pts: [], line: null };
+{ const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(CABLE_MAX * 3), 3)); g.setDrawRange(0, 0);
+  cable.line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xe8e4d8, transparent: true, opacity: .8 })); cable.line.frustumCulled = false; scene.add(cable.line); }
+function clearCable() { cable.pts.length = 0; cable.line.geometry.setDrawRange(0, 0); }
+function updCable(dt) {   // кабель сматывается с катушки и ложится на крыши и землю
+  const n = cable.pts.length; if (!n) return; const a = cable.line.geometry.attributes.position.array;
+  for (let i = 0; i < n; i++) { const c = cable.pts[i];
+    if (!c.rest) { c.vy -= 9.81 * dt * .25; c.vy = Math.max(c.vy, -4); c.p.y += c.vy * dt; const b = hitBuilding(c.p); if (b) { c.p.y = b.h; c.rest = true; } else if (c.p.y <= .05) { c.p.y = .05; c.rest = true; } }
+    a[i * 3] = c.p.x; a[i * 3 + 1] = c.p.y; a[i * 3 + 2] = c.p.z; }
+  let k = n; if (IC.on && IC.link === 'fiber' && !IC.broken && k < CABLE_MAX) { a[k * 3] = IC.pos.x; a[k * 3 + 1] = IC.pos.y; a[k * 3 + 2] = IC.pos.z; k++; }
+  cable.line.geometry.setDrawRange(0, k); cable.line.geometry.attributes.position.needsUpdate = true;
+}
+function onRoof(p, m = 0) { const b = OP.b; if (!b) return false; const dx = p.x - b.x, dz = p.z - b.z, lx = dx * Math.cos(b.ang) - dz * Math.sin(b.ang), lz = dx * Math.sin(b.ang) + dz * Math.cos(b.ang); return Math.abs(lx) < b.w / 2 - m && Math.abs(lz) < b.d / 2 - m; }
+const roofW = (lx, ly, lz) => { const b = OP.b, c = Math.cos(b.ang), s = Math.sin(b.ang); return new V3(b.x + c * lx + s * lz, b.h + ly, b.z - s * lx + c * lz); };
+function startOp() {
+  let best = null, bs = 1e9;
+  for (const b of BUILDINGS) { if (b.roof !== 'flat' || b.h < 44 || b.w < 60) continue; const r = Math.hypot(b.x, b.z); if (r < 4900 || r > 7600) continue;
+    const sc = Math.abs(Math.atan2(b.z, b.x) - 2.45) * 1200 + Math.abs(r - 6200) * .3; if (sc < bs) { bs = sc; best = b; } }
+  OP.b = best || BUILDINGS.find(b => b.roof === 'flat' && b.h > 40);
+  const b = OP.b; OP.props.clear(); OP.props.position.set(b.x, b.h, b.z); OP.props.rotation.set(0, b.ang, 0); OP.props.visible = true;
+  const padL = buildRoofPost(OP.props, b.w, b.d); OP.pad = roofW(padL.x, padL.y, padL.z); OP.ant = roofW(b.w / 2 - 2, 5.4, b.d / 2 - 1.2);
+  player.pos.copy(roofW(b.w / 2 - 4, 0, 0)); const toC = new V3(-player.pos.x, 0, -player.pos.z); look.yaw = OP.yaw = Math.atan2(-toC.x, -toC.z); look.pitch = .12;
+  OP.stock = 5; OP.link = 'radio'; sub = 'foot'; truck.g.visible = false; plane.visible = false; ak.visible = true;
+  OP.jam = []; for (let i = 0; i < 3; i++) { const a = OP.yaw + Math.PI + (Math.random() - .5) * 2.4, d = 1500 + Math.random() * 2600; OP.jam.push({ x: player.pos.x - Math.sin(a) * d, z: player.pos.z - Math.cos(a) * d, r: 550 + Math.random() * 450 }); }
+  OP.wind.set((Math.random() - .5) * 8, 0, (Math.random() - .5) * 8);
+  if (!IC.mesh) { buildInterceptor(icProto); IC.mesh = icProto; scene.add(icProto); }
+}
+function launchIC() {
+  if (OP.stock <= 0) { flashWarn('Перехватчики закончились', true); return; }
+  if (IC.dead > 0) return;
+  OP.stock--; Object.assign(IC, { endWhy: '', on: true, link: OP.link, motor: 0, bat: 1, t: 0, sig: 1, lostT: 0, dead: 0, fail: false, cableLen: 0, broken: false, landed: true, inJam: false });
+  IC.pos.copy(OP.pad).y += .06; IC.vel.set(0, 0, 0); IC.w.set(0, 0, 0); IC.heading = look.yaw; IC.q.setFromAxisAngle(Y, IC.heading); IC.held = { t: 0, r: 0, p: 0, y: 0 };
+  IC.mesh.getObjectByName('ant').visible = IC.link === 'radio'; IC.mesh.getObjectByName('spool').visible = IC.link === 'fiber';
+  clearCable(); if (IC.link === 'fiber') cable.pts.push({ p: OP.ant.clone(), vy: 0, rest: true }, { p: IC.pos.clone(), vy: 0, rest: true });
+  IC.lastCable = IC.pos.clone(); scopeOff(); sub = 'fpv'; W.firing = false; ak.visible = false; setupControls(); sfx.click();
+  flashWarn(IC.link === 'fiber' ? 'Оптоволокно: кабель 8 км' : 'Радио: избегайте РЭБ', true);
+}
+function endFlight(why, abort = false) {
+  if (!IC.on || IC.dead > 0) return;
+  IC.dead = abort ? .4 : 1.4; IC.endWhy = why; IC.fail = true;
+}
+function finishFlight() {
+  IC.on = false; IC.dead = 0; sub = 'foot'; ak.visible = true; setupControls(); flashWarn(IC.endWhy || 'Полёт завершён', true); hud();
+}
+function icDetonate() {
+  if (!IC.on || IC.dead > 0) return;
+  explosion(IC.pos.clone(), .7); let hit = false;
+  for (const d of drones) if (!d.dead && d.pos.distanceTo(IC.pos) < d.r + 7) { hitDrone(d, 99, IC.pos); hit = true; }
+  endFlight(hit ? 'Цель поражена' : 'Подрыв: мимо');
+}
+// сигнал радиоканала: расстояние, прямая видимость сквозь дома, РЭБ, многолучёвость
+function icSignal(dt) {
+  if (IC.link === 'fiber') { IC.inJam = false; return IC.broken ? 0 : 1; }
+  const d = IC.pos.distanceTo(OP.ant), steps = 14; let blk = 0;
+  for (let i = 1; i < steps; i++) { const t = i / steps; if (hitBuilding(new V3(OP.ant.x + (IC.pos.x - OP.ant.x) * t, OP.ant.y + (IC.pos.y - OP.ant.y) * t, OP.ant.z + (IC.pos.z - OP.ant.z) * t))) blk++; }
+  let q = clamp(1.12 - (d / (ICP.range * UP.ant)) ** 2, 0, 1) * (1 - Math.min(.85, blk * .22));
+  IC.inJam = false;
+  for (const j of OP.jam) { const dj = Math.hypot(IC.pos.x - j.x, IC.pos.z - j.z); if (dj < j.r) { IC.inJam = true; q *= .08 + .92 * (dj / j.r) ** 2 * (UP.ant > 1 ? 1.2 : 1); } }
+  return clamp(q * (.9 + .1 * Math.random()), 0, 1);
+}
+function icTick(dt, kx, ky, ax, ay) {
+  if (IC.dead > 0) { IC.dead -= dt; IC.vel.y -= 9.81 * dt; IC.pos.addScaledVector(IC.vel, dt); if (IC.dead <= 0) finishFlight(); return; }
+  if (keys.has('Shift') || keys.has('w')) setThrottleUI(st.thr + dt * .6); if (keys.has('Control') || keys.has('s')) setThrottleUI(st.thr - dt * .6);
+  const inp = { t: st.thr, r: clamp(joyR.x + ax, -1, 1), p: clamp(joyR.y + ay, -1, 1), y: clamp(joyL.x + kx, -1, 1) };
+  const q = icSignal(dt); IC.sig += (q - IC.sig) * Math.min(1, dt * 5);
+  if (Math.random() < IC.sig * 1.25) IC.held = inp;   // потеря пакетов: управление «залипает»
+  if (IC.sig < .1) { IC.lostT += dt; if (IC.lostT > .7 && !IC.fail) { IC.fail = true; flashWarn(IC.link === 'fiber' ? 'ОБРЫВ КАБЕЛЯ' : 'СИГНАЛ ПОТЕРЯН — failsafe'); } } else IC.lostT = Math.max(0, IC.lostT - dt);
+  let n = 0; IC.acc = (IC.acc || 0) + dt; while (IC.acc >= 1 / 240 && n < 16) { icPhysics(1 / 240, IC.fail ? { t: 0, r: 0, p: 0, y: 0 } : IC.held); IC.acc -= 1 / 240; n++; if (!IC.on || IC.dead > 0) break; }
+  IC.t += dt; IC.bat -= dt * (.12 + Math.pow(IC.motor, 1.4) * .88) / (200 * UP.bat);
+  if (IC.bat <= 0 && !IC.fail) { IC.bat = 0; IC.fail = true; flashWarn('Аккумулятор разряжен'); }
+  if (IC.fail && IC.landed) endFlight(IC.link === 'fiber' && IC.broken ? 'Обрыв кабеля' : 'Связь потеряна');
+  // оптоволокно: точки кабеля, длина, сопротивление
+  if (IC.link === 'fiber' && !IC.broken) {
+    const dd = IC.pos.distanceTo(IC.lastCable); if (dd > 5) { IC.cableLen += dd; IC.lastCable.copy(IC.pos); if (cable.pts.length < CABLE_MAX - 2) cable.pts.push({ p: IC.pos.clone(), vy: 0, rest: false }); }
+    if (IC.cableLen > ICP.cable) { IC.broken = true; IC.sig = 0; IC.fail = true; flashWarn('Кабель закончился — обрыв'); }
+  }
+  IC.mesh.position.copy(IC.pos); IC.mesh.quaternion.copy(IC.q);
+  for (const c of IC.mesh.children) if (c.name === 'prop') c.material.opacity = .15 + IC.motor * .3;
+}
+const _qe = new THREE.Quaternion(), _qd = new THREE.Quaternion(), _eu = new THREE.Euler(0, 0, 0, 'YXZ'), _up = new V3(), _wd = new V3();
+function icPhysics(dt, c) {
+  // команды: в СТАБ — углы наклона, в АКРО — угловые скорости
+  if (IC.acro) { const ex = v => v * (.3 + .7 * v * v); _wd.set(ex(c.p) * ICP.rate, -ex(c.y) * ICP.rate * .6, -ex(c.r) * ICP.rate); }
+  else {
+    IC.heading -= c.y * ICP.yawRate * dt;
+    _qd.setFromEuler(_eu.set(c.p * ICP.tilt, IC.heading, -c.r * ICP.tilt, 'YXZ'));
+    _qe.copy(IC.q).invert().multiply(_qd); if (_qe.w < 0) { _qe.x *= -1; _qe.y *= -1; _qe.z *= -1; _qe.w *= -1; }
+    const sn = Math.hypot(_qe.x, _qe.y, _qe.z), ang = 2 * Math.atan2(sn, _qe.w);
+    _wd.set(_qe.x, _qe.y, _qe.z).multiplyScalar(sn > 1e-6 ? ang / sn * 9 : 0); _wd.clampLength(0, ICP.rate);
+  }
+  IC.w.lerp(_wd, Math.min(1, dt * 30));   // регулятор угловых скоростей с запаздыванием моторов
+  const wl = IC.w.length(); if (wl > 1e-6) { _qe.setFromAxisAngle(_wd.copy(IC.w).divideScalar(wl), wl * dt); IC.q.multiply(_qe).normalize(); }
+  // тяга: кривая газа (40% ручки ≈ висение), инерция моторов, просадка батареи
+  const hover = 1 / (ICP.twr * UP.thrust), tc = c.t < .4 ? c.t / .4 * hover : hover + (c.t - .4) / .6 * (1 - hover);
+  IC.motor += (tc - IC.motor) * Math.min(1, dt / .03);
+  const m = ICP.m + (IC.link === 'fiber' ? .35 : 0), thrust = IC.motor * ICP.m * 9.81 * ICP.twr * UP.thrust * (.78 + .22 * IC.bat);
+  _up.set(0, 1, 0).applyQuaternion(IC.q);
+  const rel = IC.vel.clone().sub(OP.wind).add(new V3((Math.random() - .5) * 3, (Math.random() - .5) * 1.5, (Math.random() - .5) * 3)), rv = rel.length();
+  const F = _up.clone().multiplyScalar(thrust).add(new V3(0, -m * 9.81, 0)).addScaledVector(rel, -ICP.cda * .6 * rv * (1 + (1 - Math.abs(_up.y)) * .6));
+  if (IC.link === 'fiber' && !IC.broken && rv > .5) F.addScaledVector(IC.vel, -Math.min(4, IC.cableLen / 2000) * ICP.fiberDrag / Math.max(1, IC.vel.length()) * .5);
+  const p0 = IC.pos.clone();
+  IC.vel.addScaledVector(F, dt / m); IC.pos.addScaledVector(IC.vel, dt);
+  // земля, крыши, дома
+  const roofY = onRoof(IC.pos) ? OP.b.h + .05 : null, floor = roofY ?? 0;
+  if (IC.pos.y <= floor + .05) {
+    const sp = IC.vel.length(); IC.pos.y = floor + .05;
+    if (sp > 7 || _up.y < .5) { explosion(IC.pos.clone(), .5); endFlight('Перехватчик разбит'); return; }
+    IC.vel.multiplyScalar(.2); IC.vel.y = Math.max(0, IC.vel.y); IC.landed = thrust < m * 9.81 * 1.02;
+  } else IC.landed = false;
+  const b = hitBuilding(IC.pos); if (b && !(roofY !== null)) { IC.pos.copy(p0); explosion(IC.pos.clone(), .5); endFlight('Удар о здание'); return; }
+  // таран: боевая часть с неконтактным взрывателем
+  for (const d of drones) if (!d.dead && d.pos.distanceToSquared(IC.pos) < (d.r + 1.6) ** 2) { icDetonate(); return; }
+}
+// ---------- экранное меню FPV (OSD) и помехи аналогового видео ----------
+const noiseCv = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = 240; c.height = 135; const x = c.getContext('2d'), im = x.createImageData(240, 135);
+  for (let i = 0; i < im.data.length; i += 4) { const v = Math.random() * 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; } x.putImageData(im, 0, 0); return c; });
+function drawOSD() {
+  const sig = IC.sig, radio = IC.link === 'radio', bad = radio ? Math.pow(1 - sig, 1.3) : (IC.broken ? 1 : 0);
+  const cvEl = renderer.domElement, kpx = cvEl.width / SW;
+  if (radio && bad > .25) for (let i = 0; i < 1 + (bad * 4 | 0); i++) {   // срывы строк
+    const y = Math.random() * SH, h = 4 + Math.random() * 30 * bad, sh = (Math.random() - .5) * 60 * bad;
+    try { o2.drawImage(cvEl, 0, y * kpx, cvEl.width, h * kpx, sh, y, SW, h); } catch {}
+  }
+  if (radio) { o2.save(); o2.globalCompositeOperation = 'saturation'; o2.globalAlpha = Math.min(1, bad * 1.4); o2.fillStyle = '#808080'; o2.fillRect(0, 0, SW, SH); o2.restore(); }
+  const na = IC.dead > 0 || IC.fail && radio ? 1 : radio ? .05 + bad * .9 : .0;
+  if (na > 0) { o2.save(); o2.globalAlpha = na; o2.imageSmoothingEnabled = false; o2.drawImage(noiseCv[(Math.random() * 3) | 0], Math.random() * -40, Math.random() * -30, SW + 60, SH + 40); o2.restore(); }
+  if (IC.dead > 0) { o2.fillStyle = '#fff'; o2.font = '800 22px "JetBrains Mono", monospace'; o2.textAlign = 'center'; o2.fillText(IC.endWhy === 'Цель поражена' ? 'ЦЕЛЬ ПОРАЖЕНА' : 'НЕТ СИГНАЛА', SW / 2, SH / 2); return; }
+  // авиагоризонт и прицельная метка
+  const cx = SW / 2, cy = SH / 2; _eu.setFromQuaternion(IC.q, 'YXZ');
+  const pxd = SH / 2 / Math.tan(camera.fov * _D2R / 2), hy = cy + Math.tan(_eu.x + 26 * _D2R) * pxd;
+  o2.save(); o2.translate(cx, hy); o2.rotate(-_eu.z); o2.strokeStyle = '#ffffffcc'; o2.lineWidth = 2; o2.beginPath(); o2.moveTo(-120, 0); o2.lineTo(-40, 0); o2.moveTo(40, 0); o2.lineTo(120, 0); o2.stroke(); o2.restore();
+  o2.strokeStyle = '#fff'; o2.lineWidth = 2; o2.beginPath(); o2.moveTo(cx - 10, cy); o2.lineTo(cx + 10, cy); o2.moveTo(cx, cy - 10); o2.lineTo(cx, cy + 10); o2.stroke();
+  const out = (t, x, y, al = 'left', col = '#fff') => { o2.textAlign = al; o2.lineWidth = 3; o2.strokeStyle = '#000a'; o2.strokeText(t, x, y); o2.fillStyle = col; o2.fillText(t, x, y); };
+  o2.font = '700 13px "JetBrains Mono", monospace';
+  const L = 110, T = 118, B = SH - 26;
+  const volt = (3.5 + .7 * IC.bat) * 4 - IC.motor * .6, tm = Math.floor(IC.t / 60) + ':' + String(Math.floor(IC.t % 60)).padStart(2, '0');
+  out(radio ? `LQ ${Math.round(sig * 100)}%` : `ОПТ ${(IC.cableLen / 1000).toFixed(2)}/${ICP.cable / 1000} км`, L, T, 'left', radio && sig < .4 ? '#ff5a4a' : '#fff');
+  out(`${volt.toFixed(1)} В`, L, T + 18, 'left', IC.bat < .25 ? '#ff5a4a' : '#fff'); out(tm, L, T + 36);
+  out(IC.acro ? 'АКРО' : 'СТАБ', cx, 64, 'center');
+  out(`${Math.round(IC.vel.length() * 3.6)} км/ч`, SW - 140, cy - 10, 'right'); out(`${Math.round(IC.pos.y)} м`, SW - 140, cy + 10, 'right');
+  const home = Math.round(Math.hypot(IC.pos.x - player.pos.x, IC.pos.z - player.pos.z)); out(`⌂ ${home} м`, cx, B, 'center');
+  out(`ГАЗ ${Math.round(st.thr * 100)}%`, L, B);
+  const warns = []; if (IC.inJam) warns.push('РЭБ'); if (radio && sig < .35) warns.push('СЛАБЫЙ СИГНАЛ'); if (IC.bat < .2) warns.push('НИЗКИЙ ЗАРЯД'); if (!radio && IC.cableLen > ICP.cable * .85) warns.push('КАБЕЛЬ НА ИСХОДЕ'); if (IC.fail) warns.push('FAILSAFE');
+  if (warns.length && (performance.now() / 300 | 0) % 2) { o2.font = '800 16px "JetBrains Mono", monospace'; out(warns.join(' · '), cx, cy + 60, 'center', '#ff5a4a'); }
 }
 
 // ---------- игрок пешком ----------
@@ -454,20 +609,22 @@ function cycleQuality() { qi = (qi + 1) % QUALS.length; applyQuality(); sfx.clic
 let wave = 0, queue = [], waveClock = 0, breakT = 0, score = 0, kills = 0, leaks = 0, hp = 100, hurt = 0;
 const LEAK_MAX = 10;
 let UP = { msl: 0, mag: 30, dmg: 1, heat: 1, armor: 1, rate: 1, jam: 0, taken: {} }, upT = 0, upPool = [];
-const freshUp = () => ({ dmg: 1, heat: 1, armor: 1, mag: 30, msl: 3, rate: 1, jam: 0, taken: {} });
+const freshUp = () => ({ dmg: 1, heat: 1, armor: 1, mag: 30, msl: 3, rate: 1, jam: 0, ant: 1, bat: 1, thrust: 1, taken: {} });
 const UPGRADES = [
   { id: 'dmg', name: 'Бронебойно-зажигательные', text: 'Урон пуль +25%.', ok: () => (UP.taken.dmg || 0) < 4, apply: () => UP.dmg *= 1.25 },
   { id: 'msl', name: 'Ящик ракет', text: m => m === 'plane' ? '+2 управляемые ракеты.' : '+2 ракеты ПЗРК «Игла».', ok: () => true, apply: () => UP.msl += 2 },
-  { id: 'cool', name: 'Ствол с радиатором', text: 'ДШК греется на 35% медленнее.', only: 'mog', ok: () => (UP.taken.cool || 0) < 3, apply: () => UP.heat *= .65 },
-  { id: 'heal', name: 'Аптечка и ремкомплект', text: '+40 к здоровью.', only: 'mog', ok: () => hp < 100, apply: () => hp = Math.min(100, hp + 40) },
-  { id: 'armor', name: 'Бронеплиты и сетка', text: 'Урон от FPV −30%.', only: 'mog', ok: () => (UP.taken.armor || 0) < 2, apply: () => UP.armor *= .7 },
-  { id: 'mag', name: 'Магазин на 45', text: 'АК-74 с увеличенным магазином.', only: 'mog', ok: () => UP.mag < 45, apply: () => { UP.mag = 45; W.ammo = 45; } },
-  { id: 'jam', name: 'Окопный РЭБ', text: 'FPV ближе 160 м теряют связь и падают.', only: 'mog', ok: () => UP.jam < 2, apply: () => UP.jam++ },
+  { id: 'heal', name: 'Аптечка и ремкомплект', text: '+40 к здоровью.', only: 'mog op', ok: () => hp < 100, apply: () => hp = Math.min(100, hp + 40) },
+  { id: 'armor', name: 'Бронеплиты и сетка', text: 'Урон от FPV −30%.', only: 'mog op', ok: () => (UP.taken.armor || 0) < 2, apply: () => UP.armor *= .7 },
+  { id: 'mag', name: 'Магазин на 45', text: 'АК-74 с увеличенным магазином.', only: 'mog op', ok: () => UP.mag < 45, apply: () => { UP.mag = 45; W.ammo = 45; } },
+  { id: 'jam', name: 'Окопный РЭБ', text: 'FPV ближе 160 м теряют связь и падают.', only: 'mog op', ok: () => UP.jam < 2, apply: () => UP.jam++ },
   { id: 'rate', name: 'Форсированные пулемёты', text: 'Темп стрельбы +20%.', only: 'plane', ok: () => (UP.taken.rate || 0) < 3, apply: () => UP.rate *= 1.2 },
+  { id: 'ic', name: 'Партия перехватчиков', text: '+3 FPV-перехватчика.', only: 'op', ok: () => true, apply: () => OP.stock += 3 },
+  { id: 'ant', name: 'Направленная антенна', text: 'Дальность радиосвязи +40%, меньше помех.', only: 'op', ok: () => (UP.taken.ant || 0) < 2, apply: () => UP.ant *= 1.4 },
+  { id: 'bat', name: 'Аккумуляторы 6S', text: 'Время полёта +40%, тяга +10%.', only: 'op', ok: () => (UP.taken.bat || 0) < 2, apply: () => { UP.bat *= 1.4; UP.thrust *= 1.1; } },
   { id: 'reserve', name: 'Второй эшелон ПВО', text: 'Соседний расчёт закрыл брешь: −2 прорыва.', ok: () => leaks > 0, apply: () => leaks = Math.max(0, leaks - 2) }
 ];
 function openUpgrade() {
-  const pool = UPGRADES.filter(u => (!u.only || u.only === mode) && u.ok()).sort(() => Math.random() - .5).slice(0, 3);
+  const pool = UPGRADES.filter(u => (!u.only || u.only.split(' ').includes(mode)) && u.ok()).sort(() => Math.random() - .5).slice(0, 3);
   if (!pool.length) { breakT = 4; return; }
   state = 'upgrade'; W.firing = false; fireBtn.classList.remove('on');
   $('#upTitle').textContent = `Волна ${wave} отбита`;
@@ -482,10 +639,12 @@ function pickUpgrade(u) {
 }
 const best = JSON.parse(store.get('pvo-best', '{}') || '{}');
 function startGame(m) {
-  mode = m; W.weapon = 'gun'; W.iglaT = 0; igla.visible = false; UP = freshUp(); upT = 0; MSL.target = null; MSL.lockT = 0; for (const x of missiles) scene.remove(x.mesh); missiles.length = 0; sub = 'truck'; wave = 0; queue = []; breakT = 4; score = 0; kills = 0; leaks = 0; hp = 100; W.heat = 0; W.over = false; W.ammo = 30; W.reloadT = 0; W.zoom = false;
+  mode = m; W.weapon = 'gun'; W.iglaT = 0; igla.visible = false; UP = freshUp(); upT = 0; MSL.target = null; MSL.lockT = 0; for (const x of missiles) scene.remove(x.mesh); missiles.length = 0; sub = 'truck'; wave = 0; queue = []; breakT = 4; score = 0; kills = 0; leaks = 0; hp = 100; W.heat = 0; W.over = false; W.ammo = 30; W.reloadT = 0; scopeOff();
   for (const d of drones) scene.remove(d.mesh); drones.length = 0; bullets.length = 0; columns.length = 0;
-  if (m === 'mog') {
-    truck.pos.set(-8200, 0, 6900); truck.yaw = Math.atan2(-(0 - -8200), -(0 - 6900)); truck.v = 0; truck.g.visible = true;
+  IC.on = false; IC.mesh && (IC.mesh.visible = false); clearCable(); OP.props.visible = false;
+  if (m === 'op') startOp();
+  else if (m === 'mog') {
+    truck.pos.copy(findFree(-5600, 4350)); truck.yaw = Math.atan2(truck.pos.x, truck.pos.z); truck.v = 0; truck.g.visible = true;
     look.yaw = truck.yaw; look.pitch = .18; plane.visible = false;
   } else {
     truck.g.visible = false; plane.visible = true;
@@ -499,15 +658,22 @@ function startGame(m) {
   audio.start(); last = performance.now(); qualityT = 0; qualityN = 0;
   tryLandscape();
 }
+function findFree(x0, z0) {   // свободное место без домов вокруг, по спирали
+  for (let i = 0; i < 400; i++) { const a = i * 2.4, r = i * 9, x = x0 + Math.cos(a) * r, z = z0 + Math.sin(a) * r;
+    let ok = riverDist(x, z) > RIVER_W / 2 + 40; for (let k = 0; k < 8 && ok; k++) { const b = k / 8 * Math.PI * 2; if (hitBuilding(new V3(x + Math.cos(b) * 28, 1, z + Math.sin(b) * 28))) ok = false; }
+    if (ok && !hitBuilding(new V3(x, 1, z))) return new V3(x, 0, z); }
+  return new V3(x0, 0, z0);
+}
 function nextWave() {
   wave++; waveClock = 0;
   const list = [];
   const nU = mode === 'plane' ? 4 + wave * 2 : 3 + wave * 2;
   for (let i = 0; i < nU; i++) list.push(wave >= 3 && i % 4 === 3 ? 'jet' : 'uav');
-  if (mode === 'mog') for (let i = 0; i < 1 + wave; i++) list.push('fpv');
+  const nF = mode === 'mog' ? 1 + wave : mode === 'op' ? Math.floor(wave / 2) : 0; for (let i = 0; i < nF; i++) list.push('fpv');
+  if (mode === 'op' && wave > 1) { OP.stock += 3; }
   list.sort(() => Math.random() - .5);
   queue = list.map((k, i) => ({ k, at: 3 + i * Math.max(1.6, 4.5 - wave * .3) }));
-  banner(`Волна ${wave}`, `${nU} БПЛА самолётного типа${mode === 'mog' ? ` · ${1 + wave} FPV` : ''}`);
+  banner(`Волна ${wave}`, `${nU} БПЛА самолётного типа${nF ? ` · ${nF} FPV` : ''}${mode === 'op' ? ` · перехватчиков ${OP.stock}` : ''}`);
   sfx.siren(); hud();
 }
 function waveTick(dt) {
@@ -541,12 +707,18 @@ function bindJoy(el, out) {
 bindJoy($('#joyL'), joyL); bindJoy($('#joyR'), joyR);
 { const el = $('#look'); let pid = null, lx = 0, ly = 0;
   el.addEventListener('pointerdown', e => { if (pid !== null) return; pid = e.pointerId; el.setPointerCapture(e.pointerId); lx = e.clientX; ly = e.clientY; });
-  el.addEventListener('pointermove', e => { if (e.pointerId !== pid) return; const s = (W.zoom ? .0016 : .0042) * (720 / Math.max(SH, 300)); look.yaw -= (e.clientX - lx) * s; look.pitch = clamp(look.pitch - (e.clientY - ly) * s, -.35, 1.35); lx = e.clientX; ly = e.clientY; });
+  el.addEventListener('pointermove', e => { if (e.pointerId !== pid) return; const s = .0042 * (camera.fov / 62) * (720 / Math.max(SH, 300)); look.yaw -= (e.clientX - lx) * s; look.pitch = clamp(look.pitch - (e.clientY - ly) * s, -.35, 1.35); lx = e.clientX; ly = e.clientY; });
   const end = e => { if (e.pointerId === pid) pid = null; }; el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); }
 const fireBtn = $('#bFire');
 fireBtn.addEventListener('pointerdown', e => { e.preventDefault(); W.firing = true; fireBtn.classList.add('on'); fireBtn.setPointerCapture(e.pointerId); });
 for (const ev of ['pointerup', 'pointercancel']) fireBtn.addEventListener(ev, () => { W.firing = false; fireBtn.classList.remove('on'); });
-$('#bAim').addEventListener('click', () => { W.zoom = !W.zoom; $('#bAim').classList.toggle('on', W.zoom); });
+function cycleScope() {   // ДШК: ×4 → ×8; автомат: ×4 (ПСО); ПЗРК: ×2 без сетки
+  const steps = W.weapon === 'msl' ? [0, 2] : sub === 'truck' ? [0, 4, 8] : [0, 4];
+  W.mag = steps[(steps.indexOf(W.mag) + 1) % steps.length] || 0; W.zoom = W.mag > 0;
+  $('#bAim').classList.toggle('on', W.zoom); $('#bAim').textContent = W.mag ? 'Прицел ×' + W.mag : 'Прицел'; sfx.click();
+}
+function scopeOff() { W.mag = 0; W.zoom = false; $('#bAim').classList.remove('on'); $('#bAim').textContent = 'Прицел'; }
+$('#bAim').addEventListener('click', cycleScope);
 $('#bExit').addEventListener('click', toggleExit);
 $('#bReload').addEventListener('click', () => reload());
 $('#bMsl').addEventListener('click', toggleIgla);
@@ -566,7 +738,19 @@ function planeButtons() { $('#bGear').textContent = st.gear ? 'Шасси ▼' :
 $('#bGear').addEventListener('click', toggleGear); $('#bFlaps').addEventListener('click', cycleFlaps);
 { const b = $('#bBrake'); b.addEventListener('pointerdown', e => { e.preventDefault(); st.brake = true; planeButtons(); }); for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => { st.brake = false; planeButtons(); }); }
 function setupControls() {
-  const pl = mode === 'plane';
+  const pl = mode === 'plane', fp = mode === 'op' && sub === 'fpv';
+  if (mode === 'op') {
+    $('#look').hidden = fp; $('#thr').hidden = !fp; $('#pbtns').hidden = true; $('#joyR').hidden = !fp; $('#joyL').hidden = false;
+    $('#joyL').style.left = fp ? 'calc(env(safe-area-inset-left) + 92px)' : ''; $('#joyLab').textContent = fp ? 'Рыскание ↔' : 'Ходьба';
+    $('#joyR .lab').textContent = 'Тангаж ↕ · крен ↔';
+    $('#bAim').hidden = fp; $('#bExit').hidden = false; $('#bMsl').hidden = false; fireBtn.classList.toggle('plane', fp);
+    Object.assign($('#rbtns').style, fp ? { top: 'calc(env(safe-area-inset-top) + 52px)', left: 'calc(env(safe-area-inset-left) + 100px)', bottom: 'auto', right: 'auto', flexDirection: 'row' } : { top: '', left: '', bottom: '', right: '', flexDirection: '' });
+    $('#weap').hidden = fp; $('#weap').style.bottom = ''; $('#weap').style.right = '';
+    Object.assign(fireBtn.style, fp ? { right: 'calc(env(safe-area-inset-right) + min(42vh,160px) + 34px)', bottom: 'calc(env(safe-area-inset-bottom) + 24px)' } : { right: '', bottom: '' });
+    if (fp) setThrottleUI(0); subButtons(); return;
+  }
+  $('#joyL').style.left = ''; $('#joyR .lab').textContent = 'Штурвал: тангаж ↕ крен ↔'; $('#bMsl').hidden = false; $('#weap').hidden = false;
+  Object.assign($('#rbtns').style, { top: '', left: '', flexDirection: '' }); Object.assign(fireBtn.style, { right: '', bottom: '' });
   $('#joyL').hidden = pl; $('#look').hidden = pl; $('#thr').hidden = !pl; $('#pbtns').hidden = !pl; $('#joyR').hidden = !pl;
   $('#bExit').hidden = pl; $('#bAim').hidden = pl; fireBtn.classList.toggle('plane', pl);
   $('#rbtns').style.bottom = pl ? 'calc(env(safe-area-inset-bottom) + min(42vh,160px) + 30px)' : '';
@@ -575,6 +759,14 @@ function setupControls() {
   planeButtons(); subButtons();
 }
 function subButtons() {
+  if (mode === 'op') {
+    const fp = sub === 'fpv';
+    $('#bExit').textContent = fp ? 'Вернуться' : `Взлёт FPV · ${OP.stock}`; $('#bExit').classList.toggle('on', !fp && OP.stock > 0);
+    $('#bMsl').textContent = fp ? (IC.acro ? 'Режим: АКРО' : 'Режим: СТАБ') : (OP.link === 'fiber' ? 'Связь: оптоволокно' : 'Связь: радио');
+    $('#bMsl').classList.toggle('on', false); $('#bReload').hidden = fp; fireBtn.textContent = fp ? 'ПОДРЫВ' : 'ОГОНЬ';
+    $('#wName').textContent = fp ? `Перехватчик · ${IC.link === 'fiber' ? 'оптоволокно' : 'радио 5,8 ГГц'}` : WEAP.ak.name;
+    return;
+  }
   const msl = mode === 'mog' && W.weapon === 'msl';
   $('#bMsl').textContent = mode === 'plane' ? 'Ракета ' + UP.msl : msl ? (sub === 'truck' ? 'К ДШК' : 'К автомату') : 'ПЗРК ' + UP.msl;
   $('#bMsl').classList.toggle('on', msl); $('#bMsl').classList.toggle('amber', mode === 'plane' && MSL.lockT >= LOCK_TIME);
@@ -590,12 +782,14 @@ function subButtons() {
 }
 function toggleIgla() {
   if (mode === 'plane') { launchMissile(); return; }
+  if (mode === 'op') { if (sub === 'fpv') { IC.acro = !IC.acro; sfx.click(); } else { OP.link = OP.link === 'fiber' ? 'radio' : 'fiber'; sfx.click(); } subButtons(); return; }
   if (state !== 'play') return;
   if (W.weapon !== 'msl' && UP.msl <= 0) { flashWarn('Ракет нет', true); return; }
   W.weapon = W.weapon === 'msl' ? 'gun' : 'msl'; W.firing = false; fireBtn.classList.remove('on'); sfx.jump(); subButtons();
   if (W.weapon === 'msl') flashWarn('ПЗРК: держите цель в рамке до захвата', true);
 }
 function toggleExit() {
+  if (mode === 'op' && state === 'play') { sub === 'fpv' ? endFlight('Полёт прерван', true) : launchIC(); return; }
   if (mode !== 'mog' || state !== 'play') return;
   if (sub === 'truck') {
     if (Math.abs(truck.v) > 4) { flashWarn('Сбросьте скорость, чтобы спрыгнуть', true); return; }
@@ -604,9 +798,9 @@ function toggleExit() {
     if (player.pos.distanceTo(truck.pos) > 7) { flashWarn('Подойдите к пикапу', true); return; }
     sub = 'truck'; ak.visible = false; sfx.jump();
   }
-  W.zoom = false; $('#bAim').classList.remove('on'); subButtons();
+  scopeOff(); subButtons();
 }
-function reload() { if (sub !== 'foot' || W.reloadT > 0 || W.ammo === UP.mag) return; W.reloadT = WEAP.ak.reload; sfx.reload(); }
+function reload() { if (sub !== 'foot' && !(mode === 'op' && sub === 'foot') || W.reloadT > 0 || W.ammo === UP.mag) return; W.reloadT = WEAP.ak.reload; sfx.reload(); }
 const keys = new Set();
 const KM = { 'й': 'q', 'ц': 'w', 'ф': 'a', 'ы': 's', 'в': 'd', 'у': 'e', 'к': 'r', 'я': 'z', 'с': 'c', 'з': 'p', 'п': 'g', 'а': 'f', 'и': 'b' };
 const keyOf = e => e.key.length === 1 ? (KM[e.key.toLowerCase()] || e.key.toLowerCase()) : e.key;
@@ -616,6 +810,7 @@ addEventListener('keydown', e => {
   if (k === ' ') { W.firing = true; e.preventDefault(); }
   if (k === 'e') toggleExit(); if (k === 'r') reload(); if (k === 'q') toggleIgla(); if (k === 'z') $('#bAim').click(); if (k === 'c') $('#bView').click(); if (k === 'p' || k === 'Escape') pause();
   if (mode === 'plane') { if (k === 'g') toggleGear(); if (k === 'f') cycleFlaps(); if (k === 'b') { st.brake = true; planeButtons(); } }
+  if (mode === 'op' && sub === 'fpv' && k === 'f') toggleIgla();
   if (k.startsWith('Arrow')) e.preventDefault();
 });
 addEventListener('keyup', e => { const k = keyOf(e); keys.delete(k); if (k === ' ') W.firing = false; if (k === 'b') { st.brake = false; planeButtons(); } });
@@ -623,7 +818,7 @@ addEventListener('blur', () => { keys.clear(); W.firing = false; });
 function keyAxes(dt) {
   const kx = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0), ky = (keys.has('s') ? 1 : 0) - (keys.has('w') ? 1 : 0);
   const ax = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0), ay = (keys.has('ArrowDown') ? 1 : 0) - (keys.has('ArrowUp') ? 1 : 0);
-  if (mode !== 'plane') { look.yaw -= ax * dt * 1.6 * (W.zoom ? .4 : 1); look.pitch = clamp(look.pitch - ay * dt * 1.2 * (W.zoom ? .4 : 1), -.35, 1.35); }
+  if (mode !== 'plane' && sub !== 'fpv') { const k = camera.fov / 62; look.yaw -= ax * dt * 1.6 * k; look.pitch = clamp(look.pitch - ay * dt * 1.2 * k, -.35, 1.35); }
   return { kx, ky, ax, ay };
 }
 
@@ -634,7 +829,6 @@ function weaponTick(dt) {
   if (W.weapon === 'msl' && UP.msl <= 0 && W.iglaT <= 0 && !missiles.length) { W.weapon = 'gun'; subButtons(); }
   W.cool -= dt; W.recoil = Math.max(0, W.recoil - dt * 8);
   if (W.reloadT > 0) { W.reloadT -= dt; if (W.reloadT <= 0) W.ammo = UP.mag; }
-  W.heat = Math.max(0, W.heat - dt * (sub === 'truck' ? .3 : .6)); if (W.over && W.heat < .3) W.over = false;
   muzzleFlash.visible = false;
   if (!W.firing || state !== 'play') return;
   if (mode === 'plane') {
@@ -647,12 +841,13 @@ function weaponTick(dt) {
     return;
   }
   camera.getWorldDirection(_camF);
+  if (sub === 'fpv') { W.firing = false; fireBtn.classList.remove('on'); icDetonate(); return; }
   if (W.weapon === 'msl') { W.firing = false; fireBtn.classList.remove('on'); if (W.iglaT <= 0) launchMissile(); return; }
   if (sub === 'truck') {
-    if (W.over) return; const w = WEAP.mg;
+    const w = WEAP.mg;
     while (W.cool <= 0) { W.cool += 1 / w.rate; const o = truck.muzzle.getWorldPosition(new V3());
       const aimPt = camera.position.clone().addScaledVector(_camF, 600), dir = aimPt.sub(o).normalize();
-      shoot(o, dir, null, w); W.heat += .02 * UP.heat; W.recoil = 1; sfx.gun('mg'); if (W.heat >= 1) { W.over = true; flashWarn('Ствол перегрет', true); break; } }
+      shoot(o, dir, null, w); W.recoil = 1; sfx.gun('mg'); }
     muzzleFlash.position.copy(truck.muzzle.getWorldPosition(new V3())); muzzleFlash.scale.setScalar(.55); muzzleFlash.visible = Math.random() < .75;
   } else {
     if (W.reloadT > 0) return; const w = WEAP.ak;
@@ -668,7 +863,7 @@ function weaponTick(dt) {
 // ---------- камера по режиму ----------
 const chase = new V3();
 function updCamera(dt) {
-  const zoomFov = W.zoom ? 26 : (camera.aspect > 1.3 ? 62 : 75);
+  const baseFov = camera.aspect > 1.3 ? 62 : 75, zoomFov = W.mag ? 2 * Math.atan(Math.tan(baseFov * _D2R / 2) / W.mag) / _D2R : baseFov;
   if (mode === 'plane') {
     plane.position.copy(st.pos); plane.quaternion.copy(st.q);
     if (view === 'fp') {
@@ -680,6 +875,10 @@ function updCamera(dt) {
       if (chase.lengthSq() === 0) chase.copy(want); chase.lerp(want, Math.min(1, dt * 5 + .001)); chase.y = Math.max(1.5, chase.y);
       camera.position.copy(chase); camera.lookAt(st.pos.clone().add(new V3(0, 0, -8).applyQuaternion(st.q)));
     }
+  } else if (sub === 'fpv') {
+    camera.fov = camera.aspect > 1.3 ? 84 : 100;   // широкоугольная курсовая камера с наклоном вверх
+    camera.position.copy(new V3(0, .05, -.15).applyQuaternion(IC.q).add(IC.pos)); camera.quaternion.copy(IC.q).multiply(CAM_TILT);
+    if (IC.dead > 0) camera.position.add(new V3((Math.random() - .5) * .02, (Math.random() - .5) * .02, 0));
   } else if (sub === 'truck') {
     camera.fov += (zoomFov - camera.fov) * Math.min(1, dt * 10);
     const msl = W.weapon === 'msl', gunRelYaw = look.yaw - truck.yaw;
@@ -696,16 +895,17 @@ function updCamera(dt) {
   } else {
     camera.fov += (zoomFov - camera.fov) * Math.min(1, dt * 10);
     const dir = new V3(-Math.sin(look.yaw) * Math.cos(look.pitch), Math.sin(look.pitch), -Math.cos(look.yaw) * Math.cos(look.pitch));
-    camera.position.copy(player.pos).setY(1.65 + Math.sin(player.bob) * .035);
+    camera.position.copy(player.pos).setY(player.pos.y + 1.65 + Math.sin(player.bob) * .035);
     if (view === 'tp') camera.position.addScaledVector(dir, -3.5).add(new V3(0, .6, 0));
     camera.lookAt(camera.position.clone().add(dir));
     ak.position.set(W.zoom ? 0 : .2, W.zoom ? -.1 : -.22 + Math.sin(player.bob * 2) * .006, -.42 + W.recoil * .025); ak.rotation.y = W.zoom ? 0 : -.04;
-    ak.rotation.x = W.recoil * .04; ak.visible = view === 'fp' && W.weapon !== 'msl';
+    ak.rotation.x = W.recoil * .04; ak.visible = view === 'fp' && W.weapon !== 'msl' && !W.zoom;
   }
   // труба ПЗРК на плече: опускается при смене трубы, качается при ходьбе
   igla.visible = mode === 'mog' && W.weapon === 'msl' && view === 'fp' && UP.msl + (W.iglaT > 0 ? 1 : 0) > 0;
   if (igla.visible) { const k = W.iglaT > 0 ? Math.sin(Math.min(1, (3.2 - W.iglaT) / 3.2) * Math.PI) : 0, bob = sub === 'foot' ? Math.sin(player.bob * 2) * .005 : 0;
     igla.position.set(k * .12, -k * .45 + bob, k * .2); igla.rotation.set(-k * .5, 0, k * .3); iglaLamp(igla, MSL.target ? (MSL.lockT >= LOCK_TIME ? 2 : 1) : 0); }
+  if (IC.mesh) { IC.mesh.visible = mode === 'op' && (IC.on ? sub !== 'fpv' : OP.stock > 0); if (!IC.on && OP.pad) { IC.mesh.position.copy(OP.pad); IC.mesh.quaternion.setFromAxisAngle(Y, OP.yaw); } }
   camera.updateProjectionMatrix();
   sky.position.copy(camera.position);
   const fx0 = Math.round(camera.position.x / 8) * 8, fz0 = Math.round(camera.position.z / 8) * 8;
@@ -716,7 +916,8 @@ function footTick(dt, kx, ky) {
   const f = fwdOf(look.yaw), r = new V3(-f.z, 0, f.x), sp = 4.6 * (W.zoom ? .5 : 1);
   const mv = f.clone().multiplyScalar(-my).addScaledVector(r, mx); if (mv.lengthSq() > 1) mv.normalize();
   const np = player.pos.clone().addScaledVector(mv, sp * dt);
-  if (!hitBuilding(new V3(np.x, 1, np.z)) && riverDist(np.x, np.z) > RIVER_W / 2 + 1 && np.distanceTo(truck.pos) > 2.2) player.pos.copy(np);
+  if (mode === 'op') { if (onRoof(np, .9)) player.pos.copy(np); }
+  else if (!hitBuilding(new V3(np.x, 1, np.z)) && riverDist(np.x, np.z) > RIVER_W / 2 + 1 && np.distanceTo(truck.pos) > 2.2) player.pos.copy(np);
   if (mv.lengthSq() > .01) { player.bob += dt * 9; const sN = Math.floor(player.bob / Math.PI); if (sN !== player.lastStep) { player.lastStep = sN; sfx.step(); } }
 }
 
@@ -750,6 +951,8 @@ const audio = { ctx: null, master: null, out: null, verbIn: null, echoIn: null, 
     for (let i = 0; i < 3; i++) this.voices.push(this.uavVoice(108 + i * 6));
     for (let i = 0; i < 2; i++) this.voices.push(this.fpvVoice(210 + i * 18));
     this.engineInit(); this.ambience(); this.lockInit();
+    this.icV = this.fpvVoice(240); this.icV.type = 'own';
+    { const s = this.src(this.white, true), bp = c.createBiquadFilter(), g = c.createGain(); bp.type = 'bandpass'; bp.frequency.value = 3500; bp.Q.value = .4; g.gain.value = 0; s.connect(bp); bp.connect(g); g.connect(this.master); s.start(); this.hiss = g; }
   },
   lockInit() {   // тон головки самонаведения в наушниках: трель при захвате, ровный высокий тон — цель взята
     const c = this.ctx, o = c.createOscillator(), am = c.createGain(), lfo = c.createOscillator(), lg = c.createGain(), lp = c.createBiquadFilter(), g = c.createGain();
@@ -848,7 +1051,7 @@ const audio = { ctx: null, master: null, out: null, verbIn: null, echoIn: null, 
     if (!this.ctx) return;
     if (state === 'play' && !drones.some(d => d.type === 'fpv' || d.pos.distanceTo(camera.position) < 600) && Math.random() < .006) this.chirp(); const t = this.ctx.currentTime, me = camera.position; this.listener();
     for (const type of ['uav', 'fpv']) {
-      const vs = this.voices.filter(v => v.type === type), ds = drones.filter(d => d.type === type && !d.dead && (type === 'fpv' || d.state === 'fly')).sort((a, b) => a.pos.distanceToSquared(me) - b.pos.distanceToSquared(me));
+      const vs = this.voices.filter(v => v.type === type && v !== this.icV), ds = drones.filter(d => d.type === type && !d.dead && (type === 'fpv' || d.state === 'fly')).sort((a, b) => a.pos.distanceToSquared(me) - b.pos.distanceToSquared(me));
       vs.forEach((v, i) => {
         const d = ds[i]; if (!d || state !== 'play') { v.g.gain.setTargetAtTime(0, t, .25); return; }
         const dist = d.pos.distanceTo(me), rv = d.vel.dot(me.clone().sub(d.pos).normalize()), dop = clamp(343 / (343 - rv), .75, 1.35);
@@ -857,6 +1060,10 @@ const audio = { ctx: null, master: null, out: null, verbIn: null, echoIn: null, 
         else { const sp = d.vel.length(), f = v.f0 * dop * (1 + sp / 45); for (const [o, k] of v.os) o.frequency.setTargetAtTime(f * k * (1 + (Math.random() - .5) * .004), t, .08); v.g.gain.setTargetAtTime(.55, t, .2); }
       });
     }
+    if (this.icV) { const v = this.icV, on = state === 'play' && mode === 'op' && IC.on;
+      if (on) { this.setPos(v.p, IC.pos); const f = v.f0 * (.7 + IC.motor * 2.2); for (const [o, k] of v.os) o.frequency.setTargetAtTime(f * k, t, .03); v.g.gain.setTargetAtTime(IC.dead > 0 ? 0 : .5, t, .05); v.air.frequency.setTargetAtTime(this.airCut(IC.pos.distanceTo(me)), t, .1); }
+      else v.g.gain.setTargetAtTime(0, t, .1);
+      this.hiss.gain.setTargetAtTime(on && sub === 'fpv' && IC.link === 'radio' ? .02 + Math.pow(1 - IC.sig, 1.5) * .35 + (IC.dead > 0 ? .3 : 0) : 0, t, .05); }
     const e = this.eng; let f = 0, g = 0, clat = 0, road = 0, wind = 0, lp = 500;
     if (state === 'play' && mode === 'mog') {
       const spd = Math.abs(truck.v), thr = Math.abs(joyL.y), gear = clamp(Math.floor(spd / 7.5) + 1, 1, 5), rpm = 820 + clamp((spd - (gear - 1) * 7.5) / 7.5, 0, 1) * 2300 * (gear > 1 ? .8 : 1) + (gear > 1 ? 700 : 0) + thr * 350;
@@ -966,6 +1173,30 @@ const sfx = {
   }
 };
 
+// ---------- оптический прицел: окуляр, сетка, кольца упреждения, дальномерная шкала ----------
+function drawScope(cx, cy, w) {
+  const R = Math.min(SW, SH) * .47, px = a => Math.tan(a) / Math.tan(camera.fov * _D2R / 2) * SH / 2;
+  o2.save();
+  o2.fillStyle = '#000'; o2.beginPath(); o2.rect(0, 0, SW, SH); o2.arc(cx, cy, R, 0, Math.PI * 2, true); o2.fill('evenodd');
+  const g = o2.createRadialGradient(cx, cy, R * .78, cx, cy, R); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.9)');
+  o2.fillStyle = g; o2.beginPath(); o2.arc(cx, cy, R, 0, 7); o2.fill();
+  o2.beginPath(); o2.arc(cx, cy, R, 0, 7); o2.clip();
+  const ink = night ? '#d8ff6a' : '#0a0a0a'; o2.strokeStyle = ink; o2.fillStyle = ink;
+  // толстые штрихи от края и тонкое перекрестие с разрывом
+  o2.lineWidth = 4; o2.beginPath(); for (const [dx, dy] of [[-1, 0], [1, 0], [0, 1]]) { o2.moveTo(cx + dx * R, cy + dy * R); o2.lineTo(cx + dx * R * .35, cy + dy * R * .35); } o2.stroke();
+  o2.lineWidth = 1.2; o2.beginPath(); o2.moveTo(cx - R * .35, cy); o2.lineTo(cx - 6, cy); o2.moveTo(cx + 6, cy); o2.lineTo(cx + R * .35, cy); o2.moveTo(cx, cy + 6); o2.lineTo(cx, cy + R * .35); o2.moveTo(cx, cy - 6); o2.lineTo(cx, cy - R * .25); o2.stroke();
+  // тысячные по горизонтали (через 2 тыс.)
+  for (let k = -10; k <= 10; k += 2) { if (!k) continue; const x = cx + px(k * .001); o2.beginPath(); o2.moveTo(x, cy - (k % 10 ? 3 : 6)); o2.lineTo(x, cy + (k % 10 ? 3 : 6)); o2.stroke(); }
+  // кольца упреждения для целей 100 и 200 км/ч
+  o2.font = '600 10px "JetBrains Mono", monospace'; o2.textAlign = 'left';
+  for (const [v, lab] of [[27.8, '100'], [55.6, '200 км/ч']]) { const r = px(v / w.speed); if (r > R * .95) continue; o2.setLineDash([5, 4]); o2.beginPath(); o2.arc(cx, cy, r, 0, 7); o2.stroke(); o2.setLineDash([]); o2.fillText(lab, cx + r * .71 + 3, cy - r * .71 - 3); }
+  // дальномерная шкала: понижение пули на 500/1000/1500 м
+  for (const d of [500, 1000, 1500]) { const y = cy + px(9.81 * d / (2 * w.speed * w.speed)); o2.beginPath(); o2.moveTo(cx - 8, y); o2.lineTo(cx + 8, y); o2.stroke(); o2.fillText(String(d / 100), cx + 11, y + 3); }
+  o2.fillStyle = '#ff5a4a'; o2.beginPath(); o2.arc(cx, cy, 1.8, 0, 7); o2.fill();
+  o2.restore();
+  o2.fillStyle = '#a7b0bf'; o2.font = '700 12px "JetBrains Mono", monospace'; o2.textAlign = 'center'; o2.fillText('×' + W.mag, cx, cy + R - 12);
+}
+
 // ---------- HUD и разметка целей ----------
 const screens = ['menu', 'pause', 'over', 'up'];
 function show(name) { for (const s of screens) $('#' + s).hidden = s !== name; const play = name === null; $('#hud').hidden = !play; $('#ctl').hidden = !play; }
@@ -989,25 +1220,23 @@ function drawOverlay() {
   if (mode === 'plane') { const p = proj(st.pos.clone().add(new V3(0, 0, -600).applyQuaternion(st.q))); cx = p.x; cy = p.y; o2.beginPath(); o2.arc(cx, cy, 16, 0, 7); o2.stroke(); o2.beginPath(); o2.arc(cx, cy, 2, 0, 7); o2.fillStyle = '#fff'; o2.fill(); }
   else if (mslAim) { /* визир — сама рамка на трубе */ }
   else if (sub === 'truck' && view === 'fp' && !W.zoom) { /* кольцевой прицел ДШК — на самом пулемёте */ }
-  else if (sub === 'truck' && W.zoom) {   // взгляд в зенитный прицел: кольца упреждения 100 и 200 км/ч на 840 м/с
-    const px = a => Math.tan(a) / Math.tan(camera.fov * _D2R / 2) * SH / 2, r1 = px(27.8 / WEAP.mg.speed), r2 = px(55.6 / WEAP.mg.speed);
-    o2.strokeStyle = '#101010dd'; o2.lineWidth = 2.5;
-    for (const r of [r1, r2]) { o2.beginPath(); o2.arc(cx, cy, r, 0, 7); o2.stroke(); }
-    o2.lineWidth = 1.6; o2.beginPath(); o2.moveTo(cx - r2 - 14, cy); o2.lineTo(cx + r2 + 14, cy); o2.moveTo(cx, cy - r2 - 14); o2.lineTo(cx, cy + r2 + 14); o2.stroke();
-    o2.fillStyle = '#ff5a4a'; o2.beginPath(); o2.arc(cx, cy, 2.2, 0, 7); o2.fill();
-    o2.fillStyle = '#ffffffb0'; o2.font = '600 10px "JetBrains Mono", monospace'; o2.textAlign = 'left'; o2.fillText('100', cx + r1 * .72 + 3, cy - r1 * .72 - 3); o2.fillText('200 км/ч', cx + r2 * .72 + 3, cy - r2 * .72 - 3); o2.textAlign = 'center';
-  }
-  else if (!(sub === 'foot' && W.zoom)) { for (const [a, b] of [[[-16, 0], [-6, 0]], [[6, 0], [16, 0]], [[0, 6], [0, 16]]]) { o2.beginPath(); o2.moveTo(cx + a[0], cy + a[1]); o2.lineTo(cx + b[0], cy + b[1]); o2.stroke(); } o2.fillStyle = '#ff5a4a'; o2.fillRect(cx - 1.5, cy - 1.5, 3, 3); }
-  else { o2.beginPath(); o2.arc(cx, cy, 3, 0, 7); o2.fillStyle = '#ff5a4a'; o2.fill(); o2.strokeStyle = '#000a'; o2.lineWidth = 60; o2.beginPath(); o2.arc(cx, cy, Math.min(SW, SH) * .42 + 30, 0, 7); o2.stroke(); }
+  else if (sub === 'fpv') drawOSD();
+  else if (W.zoom && view === 'fp') drawScope(cx, cy, sub === 'truck' ? WEAP.mg : WEAP.ak);
+  else { for (const [a, b] of [[[-16, 0], [-6, 0]], [[6, 0], [16, 0]], [[0, 6], [0, 16]]]) { o2.beginPath(); o2.moveTo(cx + a[0], cy + a[1]); o2.lineTo(cx + b[0], cy + b[1]); o2.stroke(); } o2.fillStyle = '#ff5a4a'; o2.fillRect(cx - 1.5, cy - 1.5, 3, 3); }
   // радар
   const R = 54, rx = SW - 18 - R, ry = 64 + R;
   o2.fillStyle = '#0d1219cc'; o2.strokeStyle = '#ffffff33'; o2.lineWidth = 1; o2.beginPath(); o2.arc(rx, ry, R, 0, 7); o2.fill(); o2.stroke();
   o2.beginPath(); o2.arc(rx, ry, R / 2, 0, 7); o2.stroke(); o2.beginPath(); o2.moveTo(rx, ry - R); o2.lineTo(rx, ry - R + 8); o2.stroke();
-  const camF = camera.getWorldDirection(new V3()), hd = Math.atan2(camF.x, -camF.z), base = truckOrPlayer(), rr = mode === 'plane' ? 8000 : 4000;
+  const camF = camera.getWorldDirection(new V3()), hd = Math.atan2(camF.x, -camF.z), base = sub === 'fpv' ? IC.pos : truckOrPlayer(), rr = mode === 'plane' ? 8000 : 4000;
   const dot = (p, col, sz) => { const dx = p.x - base.x, dz = p.z - base.z, a = Math.atan2(dx, -dz) - hd, d = Math.min(1, Math.hypot(dx, dz) / rr) * R; o2.fillStyle = col; o2.fillRect(rx + Math.sin(a) * d - sz / 2, ry - Math.cos(a) * d - sz / 2, sz, sz); };
   dot(new V3(0, 0, 0), '#5df08a', 5);
   for (const d of drones) if (!d.dead) dot(d.pos, d.type === 'fpv' ? '#ff5a4a' : '#ffb547', d.type === 'fpv' ? 4 : 5);
   if (mode === 'mog' && sub === 'foot') dot(truck.pos, '#7cc8ff', 5);
+  if (mode === 'op') {
+    o2.save(); o2.beginPath(); o2.arc(rx, ry, R, 0, 7); o2.clip(); o2.strokeStyle = '#b07cff88'; o2.fillStyle = '#b07cff22';
+    for (const j of OP.jam) { const dx = j.x - base.x, dz = j.z - base.z, a = Math.atan2(dx, -dz) - hd, d = Math.hypot(dx, dz) / rr * R; o2.beginPath(); o2.arc(rx + Math.sin(a) * d, ry - Math.cos(a) * d, j.r / rr * R, 0, 7); o2.fill(); o2.stroke(); }
+    o2.restore(); if (sub === 'fpv') dot(player.pos, '#7cc8ff', 5);
+  }
   o2.fillStyle = '#fff'; o2.beginPath(); o2.moveTo(rx, ry - 5); o2.lineTo(rx - 4, ry + 4); o2.lineTo(rx + 4, ry + 4); o2.fill();
   o2.fillStyle = '#a7b0bf'; o2.font = '600 10px Manrope'; o2.fillText((rr / 1000) + ' км', rx, ry + R + 12);
 }
@@ -1019,7 +1248,8 @@ function hudTick(dt) {
   hudT += dt; if (hudT < .15) return; hudT = 0; hud();
   if (mode === 'plane') { $('#wInfo').textContent = `${Math.round(st.vel.length() * 3.6)} км/ч · ${Math.round(st.pos.y)} м`; $('#wBar').style.width = '0%'; }
   else if (W.weapon === 'msl') { $('#wInfo').textContent = W.iglaT > 0 ? 'смена трубы…' : MSL.target ? (MSL.lockT >= LOCK_TIME ? 'ЗАХВАТ — пуск!' : 'захват ' + Math.round(MSL.lockT / LOCK_TIME * 100) + '%') : 'поиск цели'; $('#wBar').style.width = (W.iglaT > 0 ? (1 - W.iglaT / 3.2) : clamp(MSL.lockT / LOCK_TIME, 0, 1)) * 100 + '%'; $('#wBar').style.background = MSL.lockT >= LOCK_TIME ? 'var(--red)' : 'var(--amber)'; }
-  else if (sub === 'truck') { $('#wInfo').textContent = W.over ? 'ПЕРЕГРЕВ' : `ствол ${Math.round(W.heat * 100)}% · ${Math.round(Math.abs(truck.v) * 3.6)} км/ч`; $('#wBar').style.width = W.heat * 100 + '%'; $('#wBar').style.background = W.over ? 'var(--red)' : 'var(--amber)'; }
+  else if (sub === 'fpv') { $('#wInfo').textContent = `запас ${OP.stock} · заряд ${Math.round(IC.bat * 100)}% · ${IC.link === 'fiber' ? 'кабель ' + (IC.cableLen / 1000).toFixed(1) + ' км' : 'сигнал ' + Math.round(IC.sig * 100) + '%'}`; $('#wBar').style.width = IC.bat * 100 + '%'; $('#wBar').style.background = IC.bat > .25 ? 'var(--amber)' : 'var(--red)'; }
+  else if (sub === 'truck') { $('#wInfo').textContent = `лента · ${Math.round(Math.abs(truck.v) * 3.6)} км/ч${W.mag ? ' · ×' + W.mag : ''}`; $('#wBar').style.width = '0%'; }
   else { $('#wInfo').textContent = W.reloadT > 0 ? 'перезарядка…' : `${W.ammo} / ${UP.mag}`; $('#wBar').style.width = (W.ammo / UP.mag * 100) + '%'; $('#wBar').style.background = 'var(--amber)'; }
   subButtons();
   const fpvNear = drones.some(d => d.type === 'fpv' && !d.dead && d.pos.distanceTo(truckOrPlayer()) < 250);
@@ -1031,6 +1261,7 @@ function hudTick(dt) {
 // ---------- экраны ----------
 const MODES = [
   { id: 'mog', name: 'МОГ на пикапе', text: 'Мобильная огневая группа на окраине Москвы. Крупнокалиберный пулемёт в кузове, АК-74 — если спрыгнуть. Перехватывайте БПЛА на подлёте и отбивайтесь от FPV-дронов.' },
+  { id: 'op', name: 'Оператор FPV-перехватчика', text: 'Пост на крыше 16-этажки: АК-74 и FPV-перехватчики с настоящей физикой полёта. Радио — быстрее, но помехи и РЭБ; оптоволокно — без помех, но кабель 8 км. Таранте «Герани» на подлёте к городу.' },
   { id: 'plane', name: 'Перехватчик', text: 'Лёгкий самолёт с курсовыми пулемётами. Взлёт с аэродрома, БПЛА заходят на Москву со всех сторон — догоняйте и сбивайте.' }
 ];
 function renderMenu() {
@@ -1072,11 +1303,12 @@ function loop(t) {
         parts.prop.rotation.z += (st.thr * 55 + 6) * dt; parts.gear.forEach((leg, i) => { leg.rotation.x = (1 - st.gearPos) * (i ? -1.45 : 1.45); leg.visible = st.gearPos > .02; });
         parts.yoke.position.z = -1.95 + input.pitch * .07; parts.wheel.rotation.z = -input.roll * .9; parts.thrLever.rotation.x = -.6 + st.thr * 1.1;
         if (view === 'fp' && frame++ % 2 === 0) drawInstruments();
-      } else if (sub === 'truck') truckPhysics(dt, clamp(-(joyL.y + ky), -1, 1), clamp(joyL.x + kx, -1, 1));
+      } else if (sub === 'fpv') icTick(dt, kx, ky, ax, ay);
+      else if (sub === 'truck') truckPhysics(dt, clamp(-(joyL.y + ky), -1, 1), clamp(joyL.x + kx, -1, 1));
       else footTick(dt, kx, ky);
       weaponTick(dt); lockTick(dt); waveTick(dt);
     }
-    updDrones(dt); updBullets(dt); updMissiles(dt); hudTick(dt);
+    updDrones(dt); updBullets(dt); updMissiles(dt); updCable(dt); hudTick(dt);
     qualityT += dt; qualityN++;
     if (qualityT > 5) { const fps = qualityN / qualityT; qualityT = 0; qualityN = 0; if (fps < 26 && qi > 0 && !location.search.includes('keepq')) { qi--; applyQuality(true); flashWarn('Графика снижена для плавности: ' + QUALS[qi].name, true); } }
   }
@@ -1100,6 +1332,6 @@ function loop(t) {
   truckPhysics(0, 0, 0); updCamera(.016); view = 'fp';
   $('#load').hidden = true; state = 'menu'; renderMenu(); show('menu'); checkRotate();
   requestAnimationFrame(loop);
-  if (location.search.includes('debug')) window.__g = { st, truck, player, look, drones, W, joyL, joyR, input, startGame, spawnUav, spawnFpv, missiles, MSL, get UP() { return UP; }, launchMissile, toggleIgla, toggleNight, get night() { return night; }, thermal, igla, openUpgrade, get qi() { return qi; }, setQ: v => { qi = v; applyQuality(true); }, get composer() { return composer; }, scene, camera, renderer, sun, pickUpgrade, get upPool() { return upPool; }, get state() { return state; }, get sub() { return sub; }, toggleExit, get hp() { return hp; }, get score() { return score; }, setView: v => { view = v; } };
+  if (location.search.includes('debug')) window.__g = { st, truck, player, look, drones, W, joyL, joyR, input, step: (sec, h = 1 / 60) => { for (let t = 0; t < sec; t += h) { if (sub === 'fpv') icTick(h, 0, 0, 0, 0); else if (sub === 'foot') footTick(h, 0, 0); weaponTick(h); updDrones(h); updBullets(h); updCable(h); } }, get shots() { return W.shots; }, startGame, spawnUav, spawnFpv, IC, OP, launchIC, icDetonate, cycleScope, get mag() { return W.mag; }, missiles, MSL, get UP() { return UP; }, launchMissile, toggleIgla, toggleNight, get night() { return night; }, thermal, igla, openUpgrade, get qi() { return qi; }, setQ: v => { qi = v; applyQuality(true); }, get composer() { return composer; }, scene, camera, renderer, sun, pickUpgrade, get upPool() { return upPool; }, get state() { return state; }, get sub() { return sub; }, toggleExit, get hp() { return hp; }, get score() { return score; }, setView: v => { view = v; } };
   if ('serviceWorker' in navigator && window.isSecureContext && !window.Capacitor && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

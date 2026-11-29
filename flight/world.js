@@ -89,15 +89,27 @@ const nearAirfield = (x, z, pad = 600) => { const dx = x - AIR.x, dz = z - AIR.z
 
 // ---------- столкновения со зданиями ----------
 const colGrid = new Map(), CG = 250;
-function addCollider(x, z, rad, h) {
+// box — точный прямоугольник дома {ang, hw, hd}; без него — круг (башни, памятники)
+function addCollider(x, z, rad, h, box = null) {
   const x0 = Math.floor((x - rad) / CG), x1 = Math.floor((x + rad) / CG), z0 = Math.floor((z - rad) / CG), z1 = Math.floor((z + rad) / CG);
-  for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const k = i + ',' + j; (colGrid.get(k) || colGrid.set(k, []).get(k)).push({ x, z, rad, h }); }
+  const c = { x, z, rad, h }; if (box) Object.assign(c, { ca: Math.cos(box.ang), sa: Math.sin(box.ang), hw: box.hw, hd: box.hd, pitch: box.pitch || 0, h0: box.h0 || h });
+  for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const k = i + ',' + j; (colGrid.get(k) || colGrid.set(k, []).get(k)).push(c); }
+  return c;
 }
-function hitBuilding(p) {
+function hitBuilding(p, skip = null) {
   const a = colGrid.get(Math.floor(p.x / CG) + ',' + Math.floor(p.z / CG)); if (!a) return null;
-  for (const b of a) if (p.y < b.h && (p.x - b.x) ** 2 + (p.z - b.z) ** 2 < b.rad * b.rad) return b;
+  for (const b of a) {
+    if (b === skip || p.y >= b.h) continue;
+    const dx = p.x - b.x, dz = p.z - b.z;
+    if (b.hw === undefined) { if (dx * dx + dz * dz < b.rad * b.rad) return b; continue; }
+    const lx = dx * b.ca - dz * b.sa, lz = dx * b.sa + dz * b.ca;
+    if (Math.abs(lx) > b.hw || Math.abs(lz) > b.hd) continue;
+    if (b.pitch && p.y > b.h0 && p.y - b.h0 > b.pitch * (1 - Math.abs(lz) / b.hd)) continue;   // над скатом крыши
+    return b;
+  }
   return null;
 }
+export const BUILDINGS = [];
 
 // ---------- материалы ----------
 // атлас фасадов: 0 — панельный дом, 1 — кирпичный, 2 — классический (центр)
@@ -262,7 +274,8 @@ async function buildWorld() {
         } else { w = 10 + rnd() * 8; d = 9 + rnd() * 6; h = 6 + rnd() * 5; kind = rnd() < .5 ? 1 : 2; col = kind === 2 ? PAL_C[(rnd() * PAL_C.length) | 0] : 0xffffff; roof = 'pitch'; }
         const ang = Math.round(Math.atan2(z, x) / (Math.PI / 8)) * (Math.PI / 8) + (rnd() - .5) * .3 + (rnd() < .5 ? Math.PI / 2 : 0);
         list.push({ x, z, w, d, h, ang, col, kind, roof });
-        addCollider(x, z, Math.max(w, d) * .5, h + (roof === 'pitch' ? d * .3 : 3));
+        const cbox = addCollider(x, z, Math.hypot(w, d) * .5, h + (roof === 'pitch' ? d * .32 : .4), { ang, hw: w / 2, hd: d / 2, pitch: roof === 'pitch' ? d * .32 : 0, h0: h });
+        BUILDINGS.push({ x, z, w, d, h, ang, roof, col: cbox });
       }
     }
     const geo = BOX.clone(); const kinds = new Float32Array(list.length);

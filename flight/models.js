@@ -330,3 +330,42 @@ export function buildFpv(g) {
   g.scale.setScalar(1.25);
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
 }
+
+// ---------- FPV-перехватчик: обтекаемый корпус, 5-дюймовые винты, боевая часть, антенны или катушка оптоволокна ----------
+export function buildInterceptor(g) {
+  const carbon = std(0x141516, .45, .4), shell = std(0x3a4148, .4, .35, { map: grime }), motor = std(0x2a2c2e, .35, .8), warm = std(0x6b2a20, .5, .2), cam = std(0x0b0b0b, .4, .3);
+  for (const a of [Math.PI / 4, -Math.PI / 4]) mk(g, new THREE.BoxGeometry(.022, .01, .3), carbon, 0, 0, 0, 0, a, 0);
+  mk(g, latheZ([[0, .2], [.03, .18], [.045, .1], [.048, 0], [.042, -.1], [.025, -.16], [.012, -.18]], 16), shell, 0, .03, 0);   // кокон
+  mk(g, new THREE.CylinderGeometry(.022, .022, .07, 12).rotateX(Math.PI / 2), warm, 0, -.012, -.15);   // боевая часть
+  mk(g, new THREE.BoxGeometry(.018, .018, .018), cam, 0, .05, -.17, .5);
+  for (const [x, z] of [[.106, .106], [-.106, .106], [.106, -.106], [-.106, -.106]]) {
+    mk(g, new THREE.CylinderGeometry(.016, .016, .02, 12), motor, x, .012, z);
+    const pr = new THREE.Mesh(new THREE.CircleGeometry(.064, 18).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x777777, transparent: true, opacity: .3, side: THREE.DoubleSide, depthWrite: false })); pr.position.set(x, .026, z); pr.name = 'prop'; g.add(pr);
+  }
+  const ant = new THREE.Group(); ant.name = 'ant'; g.add(ant);
+  for (const s of [-1, 1]) mk(ant, new THREE.CylinderGeometry(.0025, .0025, .09, 4), carbon, s * .02, .08, .13, -.7, 0, s * .4);
+  const spool = new THREE.Group(); spool.name = 'spool'; g.add(spool);
+  mk(spool, new THREE.CylinderGeometry(.04, .04, .07, 18).rotateZ(Math.PI / 2), std(0xd8d4c4, .5, .1), 0, -.045, .1);
+  mk(spool, new THREE.CylinderGeometry(.046, .046, .006, 18).rotateZ(Math.PI / 2), carbon, .037, -.045, .1); mk(spool, new THREE.CylinderGeometry(.046, .046, .006, 18).rotateZ(Math.PI / 2), carbon, -.037, -.045, .1);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+}
+
+// ---------- пост оператора на крыше: мешки, мачта с антенной, стол, площадка, ящики ----------
+export function buildRoofPost(g, w, d) {
+  const bag = std(0x7a6a4a, .95, 0), dark = std(0x26282a, .6, .5), wood = std(0x6a5236, .85, 0), olive = std(0x4b5532, .75, .2), pad = std(0x8a3a1a, .7, .1);
+  const ex = w / 2;   // пост у торца дома, лицом к центру
+  for (let i = 0; i < 9; i++) { const a = -1.1 + i * .275; mk(g, new THREE.BoxGeometry(.75, .32, .42), bag, ex - 4 + Math.cos(a) * 2.6, .16, Math.sin(a) * 2.6, 0, -a, 0); mk(g, new THREE.BoxGeometry(.75, .32, .42), bag, ex - 4 + Math.cos(a + .14) * 2.6, .48, Math.sin(a + .14) * 2.6, 0, -a - .14, 0); }
+  // мачта с панельными антеннами
+  mk(g, new THREE.CylinderGeometry(.04, .05, 5, 8), dark, ex - 2, 2.5, d / 2 - 1.2);
+  for (const r of [0, 2.1, 4.2]) mk(g, new THREE.BoxGeometry(.3, .5, .06), std(0xdedede, .5, .1), ex - 2 + Math.sin(r) * .15, 4.6, d / 2 - 1.2 + Math.cos(r) * .15, 0, r, 0);
+  mk(g, new THREE.CylinderGeometry(.01, .01, 1.4, 4), dark, ex - 2, 5.6, d / 2 - 1.2);
+  // стол, ноутбук, кейс с очками
+  mk(g, new THREE.BoxGeometry(1.2, .05, .6), wood, ex - 5.5, .75, -1.6); for (const [x, z] of [[-.55, -.25], [.55, -.25], [-.55, .25], [.55, .25]]) mk(g, new THREE.BoxGeometry(.04, .75, .04), dark, ex - 5.5 + x, .375, -1.6 + z);
+  mk(g, new THREE.BoxGeometry(.34, .02, .24), dark, ex - 5.7, .79, -1.6); mk(g, new THREE.BoxGeometry(.34, .22, .015), dark, ex - 5.7, .9, -1.72, -.25);
+  mk(g, new THREE.BoxGeometry(.3, .12, .24), olive, ex - 5.1, .83, -1.55);
+  // стартовая площадка и ящики с запасными перехватчиками
+  mk(g, new THREE.BoxGeometry(1.1, .04, 1.1), pad, ex - 8, .02, 0);
+  for (let i = 0; i < 3; i++) mk(g, new THREE.BoxGeometry(.6, .3, .45), olive, ex - 6.5, .15 + i * .31, 2.2);
+  mk(g, new THREE.CylinderGeometry(.18, .18, .26, 16), std(0xd8d4c4, .5, .1), ex - 5.6, .13, 2.3);   // катушки оптоволокна
+  return new THREE.Vector3(ex - 8, .05, 0);   // где стоит перехватчик
+}
