@@ -1261,6 +1261,13 @@ $('#bAssault').addEventListener('click', sendAssault);
 $('#bWing').addEventListener('click', () => { if (mode === 'swat' && sub === 'foot' && state === 'play') launchRaid(); });
 $('#bView').addEventListener('click', () => { view = view === 'fp' ? 'tp' : 'fp'; sfx.click(); });
 $('#bPause').addEventListener('click', pause);
+// звук: значок отражает сохранённое состояние; аудио «будится» любым касанием и при возврате в приложение
+function wakeAudio() { if (!audio.ctx) audio.start(); else if (audio.ctx.state !== 'running') audio.ctx.resume?.()?.catch?.(() => {}); }
+function initAudioUI() {
+  $('#bSound').classList.toggle('muted', audio.muted); $('#bSound').setAttribute('aria-label', audio.muted ? 'Звук выключен' : 'Звук');
+  for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, wakeAudio, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) wakeAudio(); });
+}
 $('#bSound').addEventListener('click', () => { audio.muted = !audio.muted; $('#bSound').classList.toggle('muted', audio.muted); $('#bSound').setAttribute('aria-label', audio.muted ? 'Звук выключен' : 'Звук'); audio.applyMute(); });
 // РУД и кнопки самолёта
 const thrEl = $('#thr'), thrKnob = $('#thrKnob'), thrFill = $('#thrFill');
@@ -1860,7 +1867,7 @@ function renderMenu() {
     b.addEventListener('click', () => startGame(m.id)); return b; }));
 }
 function pause() { if (state !== 'play') return; state = 'pause'; W.firing = false; show('pause'); $('#pQual').textContent = `Тени ${renderer.shadowMap.enabled ? sun.shadow.mapSize.x + ' px' : 'выключены'}, разрешение ×${pixelRatio}${QUALS[qi].post ? ', свечение и цветокоррекция' : ''}.`; }
-function resume() { state = 'play'; show(null); last = performance.now(); }
+function resume() { state = 'play'; show(null); last = performance.now(); wakeAudio(); }
 $('#pResume').addEventListener('click', resume);
 for (const b of document.querySelectorAll('.tbtn')) b.addEventListener('click', toggleNight);
 for (const b of document.querySelectorAll('.qbtn')) b.addEventListener('click', () => { cycleQuality(); if (state === 'pause') pause.refresh?.(); $('#pQual').textContent = `Тени ${renderer.shadowMap.enabled ? sun.shadow.mapSize.x + ' px' : 'выключены'}, разрешение ×${pixelRatio}${QUALS[qi].post ? ', свечение и цветокоррекция' : ''}.`; });
@@ -1921,8 +1928,8 @@ function loop(t) {
   // фон меню: пикап у МКАД, вид на город
   mode = 'mog'; sub = 'truck'; truck.pos.set(-8200, 0, 6900); truck.yaw = Math.atan2(8200, 6900); look.yaw = truck.yaw; look.pitch = .12; plane.visible = false; view = 'tp';
   truckPhysics(0, 0, 0); updCamera(.016); view = 'fp';
-  $('#load').hidden = true; state = 'menu'; renderMenu(); show('menu'); checkRotate();
+  initAudioUI(); $('#load').hidden = true; state = 'menu'; renderMenu(); show('menu'); checkRotate();
   requestAnimationFrame(loop);
-  if (location.search.includes('debug')) window.__g = { st, truck, player, look, drones, W, joyL, joyR, input, step: (sec, h = 1 / 60) => { for (let t = 0; t < sec; t += h) { if (sub === 'fpv') icTick(h, 0, 0, 0, 0); else if (sub === 'raid') rdTick(h, 0, 0); else if (sub === 'foot') footTick(h, 0, 0); allyTick(h); if (mode === 'swat') swatTick(h); weaponTick(h); updDrones(h); updBullets(h); updCable(h); } }, get shots() { return W.shots; }, boom: (x, y, z, k) => explosion(new V3(x, y, z), k), sendAssault, SWT, swatBlast, houseHit, startGame, spawnUav, spawnFpv, IC, OP, RD, RS, launchRaid, rdDetonate, allies, get allyKills() { return allyKills; }, cars, launchIC, icDetonate, cycleScope, get mag() { return W.mag; }, missiles, MSL, get UP() { return UP; }, launchMissile, toggleIgla, toggleNight, get night() { return night; }, thermal, igla, openUpgrade, get qi() { return qi; }, setQ: v => { qi = v; applyQuality(true); }, get composer() { return composer; }, scene, camera, renderer, sun, pickUpgrade, get upPool() { return upPool; }, get state() { return state; }, get sub() { return sub; }, toggleExit, get hp() { return hp; }, get score() { return score; }, setView: v => { view = v; } };
+  if (location.search.includes('debug')) window.__g = { st, truck, player, look, drones, W, joyL, joyR, input, step: (sec, h = 1 / 60) => { for (let t = 0; t < sec; t += h) { if (sub === 'fpv') icTick(h, 0, 0, 0, 0); else if (sub === 'raid') rdTick(h, 0, 0); else if (sub === 'foot') footTick(h, 0, 0); allyTick(h); if (mode === 'swat') swatTick(h); weaponTick(h); updDrones(h); updBullets(h); updCable(h); } }, get shots() { return W.shots; }, audio, boom: (x, y, z, k) => explosion(new V3(x, y, z), k), sendAssault, SWT, swatBlast, houseHit, startGame, spawnUav, spawnFpv, IC, OP, RD, RS, launchRaid, rdDetonate, allies, get allyKills() { return allyKills; }, cars, launchIC, icDetonate, cycleScope, get mag() { return W.mag; }, missiles, MSL, get UP() { return UP; }, launchMissile, toggleIgla, toggleNight, get night() { return night; }, thermal, igla, openUpgrade, get qi() { return qi; }, setQ: v => { qi = v; applyQuality(true); }, get composer() { return composer; }, scene, camera, renderer, sun, pickUpgrade, get upPool() { return upPool; }, get state() { return state; }, get sub() { return sub; }, toggleExit, get hp() { return hp; }, get score() { return score; }, setView: v => { view = v; } };
   if ('serviceWorker' in navigator && window.isSecureContext && !window.Capacitor && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
