@@ -1954,7 +1954,7 @@ function loop(t) {
     }
     updDrones(dt); updBullets(dt); updMissiles(dt); updCable(dt); hudTick(dt);
     qualityT += dt; qualityN++;
-    if (qualityT > 5) { const fps = qualityN / qualityT; qualityT = 0; qualityN = 0; if (fps < 26 && qi > 0 && !location.search.includes('keepq')) { qi--; applyQuality(true); flashWarn('Графика снижена для плавности: ' + QUALS[qi].name, true); } }
+    if (qualityT > 5) { qualityT = 0; qualityN = 0; }   // уровень графики меняется только вручную
   }
   updCars(dt); updFx(dt); updColumns(dt);
   flashT -= dt; flashLight.intensity = flashT > 0 ? flashLight.intensity * .85 : 0;
