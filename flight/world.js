@@ -22,7 +22,7 @@ const fbm = (x, y) => vnoise(x, y) * .5 + vnoise(x * 2.1, y * 2.1) * .3 + vnoise
 // ---------- рендер ----------
 const cv = $('#cv');
 const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .58;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .52;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 
@@ -42,12 +42,12 @@ const sky = new Sky(); sky.scale.setScalar(60000); scene.add(sky);
   if (u.cloudCoverage) { u.cloudCoverage.value = .26; u.cloudDensity.value = .45; u.cloudElevation.value = .55; }
 }
 // небо темнее и насыщеннее: свой множитель поверх модели атмосферы
-sky.material.uniforms.uSkyK = { value: .62 };
-sky.material.fragmentShader = 'uniform float uSkyK;\n' + sky.material.fragmentShader.replace('gl_FragColor = vec4( texColor, 1.0 );', 'float lumS = dot( texColor, vec3( .2126, .7152, .0722 ) ); texColor = mix( vec3( lumS ), texColor, 1.3 ) * uSkyK; gl_FragColor = vec4( max( texColor, 0.0 ), 1.0 );');
+sky.material.uniforms.uSkyK = { value: .52 };
+sky.material.fragmentShader = 'uniform float uSkyK;\n' + sky.material.fragmentShader.replace('gl_FragColor = vec4( texColor, 1.0 );', 'float lumS = dot( texColor, vec3( .2126, .7152, .0722 ) ); texColor = mix( vec3( lumS ), texColor, 1.02 ) * uSkyK; gl_FragColor = vec4( max( texColor, 0.0 ), 1.0 );');
 sky.material.needsUpdate = true;
-scene.fog = new THREE.FogExp2(0x7f98b6, .000026);
-const hemi = new THREE.HemisphereLight(0xd4e6ff, 0x6a5e48, 1.25); scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff0dc, 3.4);
+scene.fog = new THREE.FogExp2(0x8a9198, .000034);
+const hemi = new THREE.HemisphereLight(0xc6cfd8, 0x57524a, 1.15); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffe2c2, 3.1);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -450, right: 450, top: 450, bottom: -450, near: 10, far: 7000 });
 sun.shadow.bias = -.0003; sun.shadow.normalBias = 1.5; sun.shadow.radius = 2.5;
@@ -253,7 +253,8 @@ async function buildWorld() {
       float paveK = city * smoothstep(.42, .6, mc2.r);
       vec3 det = mix(nat, pave * 1.05, paveK);
       float far = smoothstep(500.0, 2600.0, distance(vGW, cameraPosition));
-      diffuseColor.rgb *= mix(det * 1.05, vec3(.95), far);`);
+      diffuseColor.rgb *= mix(det * 1.05, vec3(.95), far);
+      diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .59, .11))), diffuseColor.rgb, .68);   // приглушённые, «плёночные» цвета земли`);
   };
   const ground = new THREE.Mesh(gg, groundMat);
   ground.receiveShadow = true; scene.add(ground);
