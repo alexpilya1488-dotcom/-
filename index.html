@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Контуры объектов</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: тихий инструмент оператора камеры, ничего лишнего
+   IDEA: видоискатель — кадр в центре, всё управление под ним
+   PICTURE: живое видео с контурами и подписями поверх
+   COLOUR and TYPE: графитовый фон, белый текст, акцент лайм; Manrope
+   LAYOUT: заголовок, кадр, панель кнопок, список найденного */
+:root{--bg:#121417;--panel:#1c1f24;--line:#2c3038;--ink:#f2f4f6;--mute:#9aa1ab;--acc:#c6ff3d;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1100px;margin:0 auto;padding:16px max(4vw,12px) 32px}
+h1{font-size:clamp(24px,4vw,34px);line-height:1.05;margin:4px 0 6px;font-weight:800}
+#status{color:var(--mute);margin:0 0 14px;font-size:14px;min-height:21px}
+#status.err{color:#ff8a7a}
+.stage{position:relative;background:#000;border-radius:16px;overflow:hidden;display:grid;place-items:center;min-height:min(60vh,420px)}
+#view{display:block;max-width:100%;max-height:72vh;width:auto;height:auto}
+.empty{position:absolute;inset:0;display:grid;place-content:center;gap:12px;text-align:center;padding:20px;background:radial-gradient(circle at 50% 40%,#1f242b,#000)}
+.empty[hidden]{display:none}
+.empty p{margin:0;color:var(--mute);max-width:34ch}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+button,.btn{font:inherit;font-weight:700;font-size:15px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+button:focus-visible,.btn:focus-within,.chk:focus-within{outline:2px solid var(--acc);outline-offset:2px}
+.primary{background:var(--acc);color:#111;border-color:var(--acc)}
+.seg{display:inline-flex;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:3px}
+.seg button{border:0;background:none;min-height:38px;border-radius:9px;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--ink);color:#111}
+.chk{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 6px;color:var(--mute);font-weight:700;font-size:15px}
+.chk input{width:20px;height:20px;accent-color:var(--acc)}
+.btn input{position:absolute;width:1px;height:1px;opacity:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;min-height:36px}
+.chip{min-height:36px;font-size:14px;padding:0 12px;border-radius:99px}
+.chip i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.chip[aria-pressed=false]{opacity:.45;text-decoration:line-through}
+.hint{color:var(--mute);font-size:13px;margin-top:14px}
+#video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Контуры объектов</h1>
+  <p id="status">Нажмите «Включить камеру». Модель загрузится при первом запуске.</p>
+
+  <div class="stage">
+    <canvas id="view" width="1280" height="720" aria-label="Видео с контурами найденных объектов"></canvas>
+    <div class="empty" id="empty">
+      <p>Камера находит людей, машины, животных, мебель и другие объекты и обводит их силуэт.</p>
+      <div class="bar" style="justify-content:center;margin:0">
+        <button class="primary" id="start">Включить камеру</button>
+        <label class="btn">Фото или видео<input type="file" class="file" accept="image/*,video/*"></label>
+      </div>
+    </div>
+  </div>
+
+  <div class="bar">
+    <div class="seg" role="group" aria-label="Режим">
+      <button data-mode="objects" aria-pressed="true">Объекты</button>
+      <button data-mode="people" aria-pressed="false">Люди</button>
+    </div>
+    <button id="flip">Сменить камеру</button>
+    <label class="chk"><input type="checkbox" id="fill" checked>Заливка</label>
+    <label class="btn">Фото/видео<input type="file" class="file" accept="image/*,video/*"></label>
+  </div>
+  <div class="chips" id="chips" aria-label="Найдено (нажмите, чтобы скрыть)"></div>
+  <p class="hint">«Объекты» — 20 классов: люди, машины, автобусы, мотоциклы, велосипеды, поезда, самолёты, лодки, кошки, собаки, птицы, лошади, коровы, овцы, стулья, столы, диваны, растения, бутылки, мониторы. «Люди» — точнее обводит каждого человека отдельно (до 5). Всё считается на устройстве, видео никуда не отправляется.</p>
+</div>
+<video id="video" playsinline muted></video>
+
+<script type="module">
+{
+const VER = '0.10.14';
+const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}`;
+const MODELS = {
+  objects: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/deeplab_v3/float32/1/deeplab_v3.tflite',
+  people: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'
+};
+const RU = ['фон','самолёт','велосипед','птица','лодка','бутылка','автобус','машина','кошка','стул','корова','стол','собака','лошадь','мотоцикл','человек','растение','овца','диван','поезд','монитор'];
+const hsl2rgb = (h, s, l) => { const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; };
+const CLS_RGB = RU.map((_, i) => i === 15 ? [198, 255, 61] : hsl2rgb((i * 53 + 190) % 360, .95, .6));
+const PEOPLE_RGB = [[198,255,61],[61,214,255],[255,120,200],[255,190,60],[160,130,255]];
+
+const $ = s => document.querySelector(s);
+const view = $('#view'), ctx = view.getContext('2d'), video = $('#video'), statusEl = $('#status');
+const off = document.createElement('canvas'), octx = off.getContext('2d');
+
+let lib = null, segmenter = null, poser = null, mode = 'objects', facing = 'environment';
+let stream = null, source = null, mirror = false, running = false, dirty = true;
+let lastTs = 0, lastVT = -1, frames = 0, fpsT = performance.now(), fps = 0, chipsT = 0;
+const hidden = new Set();
+let found = new Map();
+
+const status = (t, err) => { statusEl.textContent = t; statusEl.classList.toggle('err', !!err); };
+
+// ---------- анализ маски: связные области и контуры ----------
+function analyze(data, w, h, step, test) {
+  const gw = Math.ceil(w / step), gh = Math.ceil(h / step), half = step >> 1;
+  const lab = new Uint8Array(gw * gh);
+  for (let y = 0; y < gh; y++) {
+    const py = Math.min(h - 1, y * step + half) * w;
+    for (let x = 0; x < gw; x++) lab[y * gw + x] = test(data[py + Math.min(w - 1, x * step + half)]);
+  }
+  const comp = new Int32Array(gw * gh).fill(-1), q = new Int32Array(gw * gh), blobs = [];
+  for (let i = 0; i < lab.length; i++) {
+    if (!lab[i] || comp[i] >= 0) continue;
+    const id = blobs.length, c = lab[i];
+    let head = 0, tail = 0, n = 0, x0 = gw, y0 = gh, x1 = 0, y1 = 0;
+    q[tail++] = i; comp[i] = id;
+    while (head < tail) {
+      const j = q[head++], x = j % gw, y = (j / gw) | 0; n++;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (x > 0 && lab[j - 1] === c && comp[j - 1] < 0) { comp[j - 1] = id; q[tail++] = j - 1; }
+      if (x < gw - 1 && lab[j + 1] === c && comp[j + 1] < 0) { comp[j + 1] = id; q[tail++] = j + 1; }
+      if (y > 0 && lab[j - gw] === c && comp[j - gw] < 0) { comp[j - gw] = id; q[tail++] = j - gw; }
+      if (y < gh - 1 && lab[j + gw] === c && comp[j + gw] < 0) { comp[j + gw] = id; q[tail++] = j + gw; }
+    }
+    blobs.push({ id, cls: c, n, x0, y0, x1, y1 });
+  }
+  return { gw, gh, comp, blobs };
+}
+
+// marching squares: отрезки контура одной области в координатах сетки
+function contour(comp, gw, gh, b) {
+  const inn = (x, y) => x >= 0 && y >= 0 && x < gw && y < gh && comp[y * gw + x] === b.id ? 1 : 0;
+  const s = [];
+  for (let y = b.y0 - 1; y <= b.y1; y++) for (let x = b.x0 - 1; x <= b.x1; x++) {
+    const k = inn(x, y) << 3 | inn(x + 1, y) << 2 | inn(x + 1, y + 1) << 1 | inn(x, y + 1);
+    if (k === 0 || k === 15) continue;
+    const T = [x + .5, y], R = [x + 1, y + .5], B = [x + .5, y + 1], L = [x, y + .5];
+    const add = (p, q) => s.push(p[0], p[1], q[0], q[1]);
+    switch (k) {
+      case 1: case 14: add(L, B); break;
+      case 2: case 13: add(B, R); break;
+      case 3: case 12: add(L, R); break;
+      case 4: case 11: add(T, R); break;
+      case 6: case 9: add(T, B); break;
+      case 7: case 8: add(L, T); break;
+      case 5: add(T, R); add(L, B); break;
+      case 10: add(L, T); add(B, R); break;
+    }
+  }
+  return s;
+}
+
+// ---------- отрисовка ----------
+function drawMasks(list, w, h) {
+  // list: [{data, test, name(blob, i), rgb(blob, i)}]
+  const k = view.width / w;
+  const step = Math.max(1, Math.round(Math.max(w, h) / 220));
+  const useFill = $('#fill').checked;
+  const now = new Map(), labels = [];
+  ctx.setTransform(mirror ? -k : k, 0, 0, k, mirror ? view.width : 0, 0);
+  ctx.lineJoin = ctx.lineCap = 'round';
+  let pi = 0;
+  for (const m of list) {
+    const { gw, gh, comp, blobs } = analyze(m.data, w, h, step, m.test);
+    const minN = gw * gh * 0.003;
+    let img = null;
+    if (useFill) { if (off.width !== gw || off.height !== gh) { off.width = gw; off.height = gh; } img = octx.createImageData(gw, gh); }
+    const keep = [];
+    for (const b of blobs) {
+      if (b.n < minN) continue;
+      const name = m.person ? `человек ${++pi}` : RU[b.cls];
+      const key = m.person ? 'человек' : RU[b.cls];
+      now.set(key, { n: (now.get(key)?.n || 0) + 1, rgb: m.person ? CLS_RGB[15] : CLS_RGB[b.cls] });
+      if (hidden.has(key)) continue;
+      b.rgb = m.person ? PEOPLE_RGB[(pi - 1) % PEOPLE_RGB.length] : CLS_RGB[b.cls];
+      b.name = name; keep.push(b);
+    }
+    if (img) {
+      const d = img.data;
+      for (const b of keep) for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) {
+        const i = y * gw + x; if (comp[i] !== b.id) continue;
+        d[i * 4] = b.rgb[0]; d[i * 4 + 1] = b.rgb[1]; d[i * 4 + 2] = b.rgb[2]; d[i * 4 + 3] = 70;
+      }
+      octx.putImageData(img, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(off, 0, 0, gw * step, gh * step);
+    }
+    for (const b of keep) {
+      const s = contour(comp, gw, gh, b), c = `rgb(${b.rgb})`;
+      ctx.beginPath();
+      for (let i = 0; i < s.length; i += 4) {
+        ctx.moveTo(s[i] * step + step / 2, s[i + 1] * step + step / 2);
+        ctx.lineTo(s[i + 2] * step + step / 2, s[i + 3] * step + step / 2);
+      }
+      ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 6 / k; ctx.stroke();
+      ctx.strokeStyle = c; ctx.lineWidth = 3 / k; ctx.stroke();
+      const cx = ((b.x0 + b.x1) / 2 * step + step / 2) * k;
+      labels.push({ x: mirror ? view.width - cx : cx, y: b.y0 * step * k, name: b.name, c });
+    }
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const fs = Math.max(14, Math.round(view.width / 55));
+  ctx.font = `700 ${fs}px Manrope, system-ui, sans-serif`; ctx.textBaseline = 'middle';
+  for (const l of labels) {
+    const tw = ctx.measureText(l.name).width, pw = tw + fs, ph = fs * 1.6;
+    const x = Math.max(4, Math.min(view.width - pw - 4, l.x - pw / 2)), y = Math.max(4, l.y - ph - 6);
+    ctx.fillStyle = l.c; ctx.beginPath(); ctx.roundRect(x, y, pw, ph, ph / 2); ctx.fill();
+    ctx.fillStyle = '#111'; ctx.fillText(l.name, x + fs / 2, y + ph / 2 + 1);
+  }
+  found = now;
+}
+
+function renderChips() {
+  const box = $('#chips'), keys = new Set([...found.keys(), ...hidden]);
+  box.replaceChildren(...[...keys].sort().map(key => {
+    const f = found.get(key), b = document.createElement('button');
+    b.className = 'chip'; b.dataset.key = key; b.setAttribute('aria-pressed', String(!hidden.has(key)));
+    const dot = document.createElement('i'); dot.style.background = `rgb(${f ? f.rgb : [150,150,150]})`;
+    b.append(dot, `${key}${f ? ' · ' + f.n : ''}`);
+    return b;
+  }));
+}
+$('#chips').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  const key = b.dataset.key; hidden.has(key) ? hidden.delete(key) : hidden.add(key);
+  dirty = true; renderChips();
+});
+
+// ---------- модели ----------
+async function create(Cls, files, opts) {
+  try { return await Cls.createFromOptions(files, { ...opts, baseOptions: { ...opts.baseOptions, delegate: 'GPU' } }); }
+  catch { return await Cls.createFromOptions(files, { ...opts, baseOptions: { ...opts.baseOptions, delegate: 'CPU' } }); }
+}
+async function ensureModel() {
+  if ((mode === 'objects' && segmenter) || (mode === 'people' && poser)) return;
+  status('Загружаю модель…');
+  try {
+    if (!lib) { const m = await import(`${CDN}/vision_bundle.mjs`); lib = { m, files: await m.FilesetResolver.forVisionTasks(`${CDN}/wasm`) }; }
+    const { m, files } = lib;
+    if (mode === 'objects') segmenter = await create(m.ImageSegmenter, files, { baseOptions: { modelAssetPath: MODELS.objects }, runningMode: 'VIDEO', outputCategoryMask: true, outputConfidenceMasks: false });
+    else poser = await create(m.PoseLandmarker, files, { baseOptions: { modelAssetPath: MODELS.people }, runningMode: 'VIDEO', numPoses: 5, outputSegmentationMasks: true });
+    status(mode === 'objects' ? 'Модель объектов готова.' : 'Модель людей готова.');
+  } catch (e) {
+    console.error(e);
+    status('Не удалось загрузить модель. Нужен интернет и доступ к cdn.jsdelivr.net и storage.googleapis.com.', true);
+    throw e;
+  }
+}
+
+// ---------- кадр ----------
+function frame() {
+  requestAnimationFrame(frame);
+  const src = source; if (!src) return;
+  const vw = src.videoWidth || src.naturalWidth, vh = src.videoHeight || src.naturalHeight;
+  if (!vw || !vh) return;
+  const isVideo = src.tagName === 'VIDEO';
+  if (isVideo ? (src.currentTime === lastVT && !dirty) : !dirty) return;
+  lastVT = isVideo ? src.currentTime : -1; dirty = false;
+  const sc = Math.min(1, 1280 / Math.max(vw, vh)), cw = Math.round(vw * sc), ch = Math.round(vh * sc);
+  if (view.width !== cw || view.height !== ch) { view.width = cw; view.height = ch; }
+  ctx.setTransform(mirror ? -1 : 1, 0, 0, 1, mirror ? cw : 0, 0);
+  ctx.drawImage(src, 0, 0, cw, ch);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  let ts = performance.now(); if (ts <= lastTs) ts = lastTs + 1; lastTs = ts;
+  try {
+    if (mode === 'objects' && segmenter) {
+      segmenter.segmentForVideo(src, ts, r => {
+        const m = r.categoryMask; if (!m) return;
+        drawMasks([{ data: m.getAsUint8Array(), test: v => v > 0 && v < RU.length ? v : 0 }], m.width, m.height);
+      });
+    } else if (mode === 'people' && poser) {
+      poser.detectForVideo(src, ts, r => {
+        const ms = r.segmentationMasks || []; if (!ms.length) { found = new Map(); return; }
+        drawMasks(ms.map(m => ({ data: m.getAsFloat32Array(), test: v => v > .5 ? 1 : 0, person: true })), ms[0].width, ms[0].height);
+      });
+    } else return;
+  } catch (e) { console.error(e); status('Ошибка обработки кадра: ' + e.message, true); return; }
+  frames++;
+  const t = performance.now();
+  if (t - fpsT > 1000) { fps = Math.round(frames * 1000 / (t - fpsT)); frames = 0; fpsT = t;
+    const total = [...found.values()].reduce((a, f) => a + f.n, 0);
+    status(isVideo ? `${fps} кадр/с · найдено: ${total}` : `Найдено: ${total}`); }
+  if (t - chipsT > 500 || !isVideo) { chipsT = t; renderChips(); }
+}
+function run() { if (!running) { running = true; requestAnimationFrame(frame); } $('#empty').hidden = true; }
+
+// ---------- источники ----------
+function stopStream() { if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } }
+async function startCam() {
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    status('Камера доступна только на странице по https:// или с localhost. Можно загрузить фото или видео.', true); return;
+  }
+  stopStream();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+  } catch (e) { status('Нет доступа к камере: ' + (e.name === 'NotAllowedError' ? 'разрешите её в браузере.' : e.message), true); return; }
+  const fm = stream.getVideoTracks()[0].getSettings().facingMode;
+  mirror = fm ? fm === 'user' : true;
+  video.removeAttribute('src'); video.loop = false; video.srcObject = stream;
+  await video.play(); source = video; dirty = true; run();
+}
+async function openFile(f) {
+  if (!f) return;
+  stopStream(); const url = URL.createObjectURL(f); mirror = false;
+  if (f.type.startsWith('video')) {
+    video.srcObject = null; video.src = url; video.loop = true; await video.play().catch(() => {}); source = video;
+  } else {
+    const img = new Image(); img.src = url; await img.decode(); source = img;
+  }
+  dirty = true; run();
+  ensureModel().then(() => dirty = true).catch(() => {});
+}
+
+$('#start').addEventListener('click', async () => { startCam(); ensureModel().then(() => dirty = true).catch(() => {}); });
+document.querySelectorAll('.file').forEach(i => i.addEventListener('change', () => { openFile(i.files[0]); i.value = ''; }));
+$('#flip').addEventListener('click', () => { facing = facing === 'user' ? 'environment' : 'user'; startCam(); ensureModel().catch(() => {}); });
+$('#fill').addEventListener('change', () => dirty = true);
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', async () => {
+  mode = b.dataset.mode;
+  document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  found = new Map(); renderChips();
+  try { await ensureModel(); dirty = true; } catch {}
+}));
+}
+</script>
+</body>
+</html>
