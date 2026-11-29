@@ -1,4 +1,4 @@
-import { THREE, V3, clamp, D2R, store, tick, setLoad, rnd, renderer, scene, camera, canvasTex, sunDir, sky, sun, riverDist, RIVER_W, ROADS, AIR, RWY_DIR, RWY_LEN, RWY_YAW, rw, hitBuilding, buildWorld, getRunwayLights, updateTreeShadows, sunGlow } from './world.js';
+import { THREE, V3, clamp, D2R, store, tick, setLoad, rnd, renderer, scene, camera, canvasTex, sunDir, sky, sun, riverDist, RIVER_W, ROADS, AIR, RWY_DIR, RWY_LEN, RWY_YAW, rw, hitBuilding, buildWorld, getRunwayLights, updateTreeShadows, sunGlow, hemi, nightU, D2R as _D2R } from './world.js';
 import { plane, parts, buildPlane, drawInstruments, physics, AC, st, input, setCrashHandler } from './plane.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -93,6 +93,12 @@ function updCars(dt) {
     _m4.compose(_p.set(x, .35, z), _q.setFromAxisAngle(Y, yaw), _s1); carMesh.setMatrixAt(i, _m4);
   }
   carMesh.instanceMatrix.needsUpdate = true;
+  if (night && carLights) {   // фары и стоп-сигналы
+    const a = carLights.geometry.attributes.position.array, e = carMesh.instanceMatrix.array;
+    for (let i = 0; i < cars.length; i++) { const o = i * 16, x = e[o + 12], z = e[o + 14], fx = e[o + 8], fz = e[o + 10];
+      a[i * 6] = x - fx * 2.3; a[i * 6 + 1] = .8; a[i * 6 + 2] = z - fz * 2.3; a[i * 6 + 3] = x + fx * 2.25; a[i * 6 + 4] = .85; a[i * 6 + 5] = z + fz * 2.25; }
+    carLights.geometry.attributes.position.needsUpdate = true;
+  }
 }
 
 // ---------- пикап МОГ ----------
@@ -116,13 +122,13 @@ function truckPhysics(dt, thr, steerIn) {
 
 // ---------- оружие ----------
 const WEAP = {
-  mg: { name: 'ДШК 12,7 мм', rate: 10, speed: 840, spread: .0028, dmg: 2.4, tracerEvery: 2, kick: .006 },
-  ak: { name: 'АК-74 5,45 мм', rate: 10, speed: 880, spread: .0042, dmg: 1, reload: 2.4, tracerEvery: 3, kick: .012 },
-  air: { name: 'Курсовые пулемёты', rate: 18, speed: 950, spread: .003, dmg: 1.8, tracerEvery: 2, kick: 0 }
+  mg: { name: 'ДШК 12,7 мм', rate: 10, speed: 840, spread: .0028, dmg: 2.4, tracerEvery: 1, kick: .006 },
+  ak: { name: 'АК-74 5,45 мм', rate: 10, speed: 880, spread: .0042, dmg: 1, reload: 2.4, tracerEvery: 1, kick: .012 },
+  air: { name: 'Курсовые пулемёты', rate: 18, speed: 950, spread: .003, dmg: 1.8, tracerEvery: 1, kick: 0 }
 };
 const W = { weapon: 'gun', iglaT: 0, cool: 0, heat: 0, over: false, ammo: 30, reloadT: 0, shots: 0, firing: false, zoom: false, recoil: 0 };
 const bullets = [];
-const tracerMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(.09, .09, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .62, .25).multiplyScalar(4), toneMapped: false }), 300);
+const tracerMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(.09, .09, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .62, .25).multiplyScalar(4), toneMapped: false }), 500);
 tracerMesh.frustumCulled = false; tracerMesh.count = 0; scene.add(tracerMesh);
 function shoot(origin, dir, baseVel, w) {
   const d = dir.clone(); d.x += (Math.random() - .5) * w.spread * 2; d.y += (Math.random() - .5) * w.spread * 2; d.z += (Math.random() - .5) * w.spread * 2; d.normalize();
@@ -146,7 +152,7 @@ function updBullets(dt) {
     if (!hit && b.p.y < 0) { fx('dust', b.p.clone().setY(.3), 1.2, .6); hit = true; }
     if (!hit && hitBuilding(b.p)) { fx('dust', b.p.clone(), 1, .5, null, 0xbbbbbb); hit = true; }
     if (hit || b.life <= 0) { bullets.splice(i, 1); continue; }
-    if (b.tracer && tc < 300) {
+    if (b.tracer && tc < 500) {
       const len = clamp(b.v.length() * .022, 2, 20);
       _m4.compose(b.p.clone().addScaledVector(b.v, -.011), _q.setFromUnitVectors(new V3(0, 0, 1), b.v.clone().normalize()), new V3(1, 1, len)); tracerMesh.setMatrixAt(tc++, _m4);
     }
@@ -310,6 +316,110 @@ let look = { yaw: 0, pitch: .15 };
 
 // ---------- режимы и волны ----------
 let mode = 'mog', sub = 'truck', state = 'load', view = 'fp';
+let night = store.get('pvo-night', '0') === '1';
+const DAY = { sunDir: sunDir.clone(), skySun: sky.material.uniforms.sunPosition.value.clone(), sunC: sun.color.clone(), sunI: sun.intensity, hemiS: hemi.color.clone(), hemiG: hemi.groundColor.clone(), hemiI: hemi.intensity,
+  fog: scene.fog.color.clone(), fogD: scene.fog.density, exp: renderer.toneMappingExposure, env: scene.environmentIntensity, glowC: sunGlow.material.color.clone(), glowS: sunGlow.scale.x };
+const nightFx = new THREE.Group(); nightFx.visible = false; scene.add(nightFx);
+const dotTex = canvasTex(32, 32, (x, w) => { const g = x.createRadialGradient(16, 16, 0, 16, 16, 16); g.addColorStop(0, '#fff'); g.addColorStop(.3, '#ffffffaa'); g.addColorStop(1, '#ffffff00'); x.fillStyle = g; x.fillRect(0, 0, w, w); });
+const stars = (() => { const n = 2200, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const v = new V3().randomDirection(); v.y = Math.abs(v.y) * .95 + .05; v.normalize().multiplyScalar(40000); a.set([v.x, v.y, v.z], i * 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3));
+  const p = new THREE.Points(g, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, color: 0xcfd8ff, map: dotTex, transparent: true, depthWrite: false, fog: false })); p.frustumCulled = false; p.renderOrder = -2; return p; })();
+let streetLamps = null, carLights = null;
+function buildNightLights() {
+  const pts = [];
+  for (const r of ROADS) {
+    if (r.kind === 'ring') { for (const side of [-1, 1]) { const rr = r.r + side * (r.w / 2 + 3), n = Math.round(rr * Math.PI * 2 / 45); for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; pts.push(Math.cos(a) * rr, 10, Math.sin(a) * rr); } } }
+    else { const ca = Math.cos(r.a), sa = Math.sin(r.a); for (let d = 0; d < r.len; d += 45) for (const side of [-22, 22]) { const dd = r.r0 + d; pts.push(ca * dd - sa * side, 10, sa * dd + ca * side); } }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  streetLamps = new THREE.Points(g, new THREE.PointsMaterial({ size: 5.5, color: new THREE.Color(1, .55, .22).multiplyScalar(1.3), map: dotTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+  streetLamps.frustumCulled = false; nightFx.add(streetLamps);
+  const n = cars.length, cg = new THREE.BufferGeometry(), col = new Float32Array(n * 6);
+  cg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
+  for (let i = 0; i < n; i++) col.set([3, 2.8, 2.4, 2.2, .1, .05], i * 6); cg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  carLights = new THREE.Points(cg, new THREE.PointsMaterial({ size: 3.2, vertexColors: true, map: dotTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+  carLights.frustumCulled = false; nightFx.add(carLights); nightFx.add(stars);
+}
+function applyTime() {
+  const u = sky.material.uniforms;
+  if (night) {
+    sunDir.setFromSphericalCoords(1, (90 - 34) * _D2R, 140 * _D2R);   // луна
+    u.sunPosition.value.set(0, -.18, -1).normalize(); sun.color.set(0x9fb2e0); sun.intensity = .32;
+    hemi.color.set(0x2a3a5a); hemi.groundColor.set(0x0c0b0a); hemi.intensity = .32;
+    scene.fog.color.set(0x070b13); scene.fog.density = .00005; renderer.toneMappingExposure = .85; scene.environmentIntensity = .06;
+    sunGlow.material.color.set(0x8a96b8); sunGlow.scale.setScalar(1300); nightU.value = 1; nightFx.visible = true;
+  } else {
+    sunDir.copy(DAY.sunDir); u.sunPosition.value.copy(DAY.skySun); sun.color.copy(DAY.sunC); sun.intensity = DAY.sunI;
+    hemi.color.copy(DAY.hemiS); hemi.groundColor.copy(DAY.hemiG); hemi.intensity = DAY.hemiI;
+    scene.fog.color.copy(DAY.fog); scene.fog.density = DAY.fogD; renderer.toneMappingExposure = DAY.exp; scene.environmentIntensity = DAY.env;
+    sunGlow.material.color.copy(DAY.glowC); sunGlow.scale.setScalar(DAY.glowS); nightU.value = 0; nightFx.visible = false;
+  }
+  for (const b of document.querySelectorAll('.tbtn')) b.textContent = night ? 'Бой: ночью' : 'Бой: днём';
+}
+function toggleNight() { night = !night; store.set('pvo-night', night ? '1' : '0'); applyTime(); sfx.click(); }
+
+// ---------- тепловизор на турели ДШК ----------
+const SIGHT_H = .3;   // высота линии прицеливания над осью ствола (как в models.js)
+const thermal = { rt: new THREE.WebGLRenderTarget(320, 240, { type: THREE.HalfFloatType }), cam: new THREE.PerspectiveCamera(8, 4 / 3, 1, 9000), mon: new THREE.Group(), hot: new THREE.Scene(), warm: new THREE.Scene(), frame: 0 };
+thermal.hot.overrideMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
+thermal.warm.overrideMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(.42, .42, .42) });
+const coldMat = new THREE.MeshLambertMaterial({ color: 0x8a8a8a, emissive: new THREE.Color(.04, .04, .04) });   // фон: здания и земля тёмно-серые, рельеф от луны
+const thermalScreen = new THREE.ShaderMaterial({ uniforms: { tMap: { value: thermal.rt.texture }, uTime: { value: 0 }, uBoost: { value: 1 } }, toneMapped: false,
+  vertexShader: '#include <common>\n#include <logdepthbuf_pars_vertex>\nvarying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);\n#include <logdepthbuf_vertex>\n}',
+  fragmentShader: `#include <logdepthbuf_pars_fragment>
+    uniform sampler2D tMap; uniform float uTime, uBoost; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      #include <logdepthbuf_fragment>
+      vec2 uv = vUv; float l = dot(texture2D(tMap, uv).rgb, vec3(.333)); l = clamp(l * 3.2, 0., 1.); l = pow(l, .75);
+      l += (h(floor(uv * vec2(320., 240.)) + fract(uTime)) - .5) * .07; l *= .93 + .07 * sin(uv.y * 720.);
+      vec2 d = abs(uv - .5); float ch = ((d.x < .0035 && d.y > .03 && d.y < .16) || (d.y < .0045 && d.x > .022 && d.x < .12)) ? 1. : 0.;
+      vec3 c = mix(vec3(l), vec3(1., .55, .1), ch); c *= 1. - dot(uv - .5, uv - .5) * .9;
+      gl_FragColor = vec4(c * uBoost, 1.); }` });
+function buildThermal() {
+  const m = thermal.mon, body = new THREE.MeshStandardMaterial({ color: 0x1c1e1f, roughness: .7, metalness: .3 });
+  const box = new THREE.Mesh(new THREE.BoxGeometry(.25, .19, .05), body); m.add(box);
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(.22, .165), thermalScreen); scr.position.z = .026; m.add(scr);
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(.26, .012, .07), body); hood.position.set(0, .1, .04); m.add(hood);
+  const lab = new THREE.Mesh(new THREE.PlaneGeometry(.22, .016), new THREE.MeshBasicMaterial({ map: canvasTex(256, 20, (x, w, h) => { x.fillStyle = '#1c1e1f'; x.fillRect(0, 0, w, h); x.fillStyle = '#9fa6ad'; x.font = '600 13px monospace'; x.fillText('ТПВ  ×8   БЕЛ-ГОР   ◉ REC', 6, 14); }), toneMapped: false }));
+  lab.position.set(0, -.088, .027); m.add(lab);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(.2, .02, .03), body); arm.position.set(.15, -.05, -.02); m.add(arm);
+  const cam = new THREE.Mesh(new THREE.CylinderGeometry(.035, .035, .16, 14).rotateX(Math.PI / 2), body); cam.name = 'tcam';
+  m.visible = false; truck.gunPitchG.add(m);
+  cam.position.set(-.1, .12, -.35); truck.gunModel.add(cam);   // сам тепловизионный модуль на стволе
+  thermal.mod = [cam];
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(.03, 14).rotateY(Math.PI), new THREE.MeshStandardMaterial({ color: 0x302018, metalness: .8, roughness: .1 })); lens.position.set(-.1, .12, -.431); truck.gunModel.add(lens); thermal.mod.push(lens);
+}
+function placeMonitor() {
+  const m = thermal.mon, want = W.zoom ? camera : truck.gunPitchG;
+  if (m.parent !== want) want.add(m);
+  if (W.zoom) { const hh = .5 * Math.tan(camera.fov * _D2R / 2), hw = hh * camera.aspect, k = .55; m.scale.setScalar(k); m.position.set(-hw + .25 * k / 2 + .012, -hh + .19 * k / 2 + .02, -.5); m.rotation.set(0, 0, 0); }
+  else { m.scale.setScalar(.85); m.position.set(-.33, SIGHT_H - .06, .02); m.rotation.set(-.08, Math.atan2(.33, .76), 0); }
+}
+function renderThermal() {
+  const on = night && mode === 'mog' && sub === 'truck' && view === 'fp' && W.weapon !== 'msl' && (state === 'play' || state === 'pause');
+  for (const o of thermal.mod || []) o.visible = night;
+  thermal.mon.visible = on; if (!on) return;
+  placeMonitor(); thermalScreen.uniforms.uTime.value = performance.now() / 1000; thermalScreen.uniforms.uBoost.value = composer && QUALS[qi].post ? 2.4 : 1;
+  if (thermal.frame++ % 2) return;
+  const c = thermal.cam; truck.gunPitchG.updateWorldMatrix(true, false); c.position.copy(truck.gunPitchG.localToWorld(new V3(0, SIGHT_H, -.5))); truck.gunPitchG.getWorldQuaternion(c.quaternion); c.updateMatrixWorld();
+  const au = renderer.shadowMap.autoUpdate, fog = scene.fog, hid = [sky, sunGlow, nightFx, muzzleFlash, tracerMesh, thermal.mon, getRunwayLights(), ...FX.map(f => f.s)].filter(Boolean).filter(o => o.visible);
+  renderer.shadowMap.autoUpdate = false; scene.fog = null; for (const o of hid) o.visible = false;
+  const dm = drones.filter(d => !d.dead).map(d => d.mesh), mm = missiles.map(m => m.mesh);
+  for (const o of [...dm, ...mm, carMesh]) o.visible = false;
+  scene.overrideMaterial = coldMat; const bg = scene.background; scene.background = new THREE.Color(0x050505);
+  renderer.setRenderTarget(thermal.rt); renderer.clear(); renderer.render(scene, c);
+  scene.overrideMaterial = null; scene.background = bg; scene.fog = fog;
+  for (const o of [...dm, ...mm, carMesh]) o.visible = true;
+  // горячие цели: моторы БПЛА, ракеты, трассеры; тёплые — машины
+  const ac = renderer.autoClear; renderer.autoClear = false;
+  const back = []; for (const o of [...dm, ...mm]) { back.push([o, o.parent]); thermal.hot.add(o); }
+  tracerMesh.visible = true; thermal.hot.add(tracerMesh); renderer.render(thermal.hot, c);
+  for (const [o, par] of back) par.add(o); scene.add(tracerMesh);
+  if (carMesh) { thermal.warm.add(carMesh); renderer.render(thermal.warm, c); scene.add(carMesh); }
+  renderer.autoClear = ac; renderer.setRenderTarget(null); renderer.shadowMap.autoUpdate = au;
+  for (const o of hid) o.visible = true;
+}
 const QUALS = [
   { name: 'Низкая', pr: 1, shadow: 0, post: false },
   { name: 'Средняя', pr: 1.5, shadow: 2048, ext: 380, post: false },
@@ -578,9 +688,10 @@ function updCamera(dt) {
     const pivot = truck.gunYawG.getWorldPosition(new V3());
     const dir = new V3(-Math.sin(look.yaw) * Math.cos(look.pitch), Math.sin(look.pitch), -Math.cos(look.yaw) * Math.cos(look.pitch));
     if (view === 'fp' && msl) camera.position.copy(truck.g.localToWorld(new V3(-.5, 2.3, 1.75)));
-    else if (view === 'fp') camera.position.copy(pivot).add(new V3(0, .36, 0)).addScaledVector(dir, -.35);
+    else if (view === 'fp') { truck.gunPitchG.updateWorldMatrix(true, true); camera.position.copy(truck.gunPitchG.localToWorld(new V3(0, SIGHT_H, W.zoom ? .5 : .78))); }
     else camera.position.copy(pivot).add(new V3(0, 2.4, 0)).addScaledVector(dir, -9);
     camera.position.x += (Math.random() - .5) * W.recoil * .02; camera.position.y += (Math.random() - .5) * W.recoil * .02;
+    if (truck.gunModel) truck.gunModel.visible = !(W.zoom && view === 'fp' && !msl);   // в прицел пулемёт не загораживает обзор
     camera.lookAt(camera.position.clone().add(dir));
   } else {
     camera.fov += (zoomFov - camera.fov) * Math.min(1, dt * 10);
@@ -871,42 +982,21 @@ const _pv = new V3();
 function proj(p) { _pv.copy(p).project(camera); return { x: (_pv.x + 1) / 2 * SW, y: (1 - _pv.y) / 2 * SH, front: _pv.z < 1 && _pv.z > -1 }; }
 function drawOverlay() {
   o2.clearRect(0, 0, SW, SH); if (state !== 'play' && state !== 'over') return;
-  const me = camera.position, range = mode === 'plane' ? 7000 : 3500;
-  // метки целей
-  o2.lineWidth = 2; o2.font = '700 11px "JetBrains Mono", monospace'; o2.textAlign = 'center';
-  let nearest = null, nd = 1e9;
-  for (const d of drones) {
-    if (d.dead) continue; const dist = d.pos.distanceTo(me); if (dist > range) continue;
-    const s = proj(d.pos), col = d.type === 'fpv' ? '#ff5a4a' : d.state === 'fall' ? '#8a8a8a' : '#ffb547';
-    if (s.front && s.x > -20 && s.x < SW + 20 && s.y > -20 && s.y < SH + 20) {
-      const r = clamp(900 / dist, 7, 18);
-      o2.strokeStyle = col; o2.beginPath(); o2.moveTo(s.x, s.y - r); o2.lineTo(s.x + r, s.y); o2.lineTo(s.x, s.y + r); o2.lineTo(s.x - r, s.y); o2.closePath(); o2.stroke();
-      o2.fillStyle = col; o2.fillText(dist > 1000 ? (dist / 1000).toFixed(1) + 'км' : Math.round(dist) + 'м', s.x, s.y + r + 12);
-    } else if (d.state === 'fly') {
-      const ang = Math.atan2(s.y - SH / 2, s.x - SW / 2) + (s.front ? 0 : Math.PI), ex = SW / 2 + Math.cos(ang) * (SW / 2 - 40), ey = SH / 2 + Math.sin(ang) * (SH / 2 - 40);
-      o2.fillStyle = col; o2.save(); o2.translate(clamp(ex, 30, SW - 30), clamp(ey, 60, SH - 30)); o2.rotate(ang); o2.beginPath(); o2.moveTo(12, 0); o2.lineTo(-6, -8); o2.lineTo(-6, 8); o2.fill(); o2.restore();
-    }
-    if (d.state === 'fly' && s.front && dist < nd) { nd = dist; nearest = d; }
-    if (d.jammed && s.front) { o2.fillStyle = '#7cc8ff'; o2.fillText('РЭБ', s.x, s.y - 18); }
-  }
-  // упреждение для ближайшей цели
   const mslAim = mode === 'mog' && W.weapon === 'msl';
-  if (nearest && nd < 1800 && !mslAim) {
-    const w = mode === 'plane' ? WEAP.air : sub === 'truck' ? WEAP.mg : WEAP.ak, tt = nd / w.speed;
-    const lead = nearest.pos.clone().addScaledVector(nearest.vel, tt); lead.y += .5 * 9.81 * tt * tt * (mode === 'plane' ? .5 : 1);
-    const s = proj(lead); if (s.front) { o2.strokeStyle = '#5df08a'; o2.lineWidth = 2; o2.beginPath(); o2.arc(s.x, s.y, 7, 0, 7); o2.stroke(); o2.beginPath(); o2.moveTo(s.x, s.y); const s2 = proj(nearest.pos); o2.lineTo(s2.x, s2.y); o2.globalAlpha = .4; o2.stroke(); o2.globalAlpha = 1; }
-  }
-  // захват ПЗРК
-  if (MSL.target && !MSL.target.dead && state === 'play') {
-    const s = proj(MSL.target.pos), k = clamp(MSL.lockT / LOCK_TIME, 0, 1), locked = k >= 1, r = 34 - k * 18;
-    if (s.front) { o2.strokeStyle = locked ? '#ff5a4a' : '#ffb547'; o2.lineWidth = 2; o2.strokeRect(s.x - r, s.y - r, r * 2, r * 2);
-      o2.fillStyle = o2.strokeStyle; o2.fillText(locked ? 'ЗАХВАТ' : 'ЗАХВАТ ' + Math.round(k * 100) + '%', s.x, s.y - r - 6); }
-  }
   // прицел
   o2.strokeStyle = '#ffffffdd'; o2.lineWidth = 2;
   let cx = SW / 2, cy = SH / 2;
   if (mode === 'plane') { const p = proj(st.pos.clone().add(new V3(0, 0, -600).applyQuaternion(st.q))); cx = p.x; cy = p.y; o2.beginPath(); o2.arc(cx, cy, 16, 0, 7); o2.stroke(); o2.beginPath(); o2.arc(cx, cy, 2, 0, 7); o2.fillStyle = '#fff'; o2.fill(); }
   else if (mslAim) { /* визир — сама рамка на трубе */ }
+  else if (sub === 'truck' && view === 'fp' && !W.zoom) { /* кольцевой прицел ДШК — на самом пулемёте */ }
+  else if (sub === 'truck' && W.zoom) {   // взгляд в зенитный прицел: кольца упреждения 100 и 200 км/ч на 840 м/с
+    const px = a => Math.tan(a) / Math.tan(camera.fov * _D2R / 2) * SH / 2, r1 = px(27.8 / WEAP.mg.speed), r2 = px(55.6 / WEAP.mg.speed);
+    o2.strokeStyle = '#101010dd'; o2.lineWidth = 2.5;
+    for (const r of [r1, r2]) { o2.beginPath(); o2.arc(cx, cy, r, 0, 7); o2.stroke(); }
+    o2.lineWidth = 1.6; o2.beginPath(); o2.moveTo(cx - r2 - 14, cy); o2.lineTo(cx + r2 + 14, cy); o2.moveTo(cx, cy - r2 - 14); o2.lineTo(cx, cy + r2 + 14); o2.stroke();
+    o2.fillStyle = '#ff5a4a'; o2.beginPath(); o2.arc(cx, cy, 2.2, 0, 7); o2.fill();
+    o2.fillStyle = '#ffffffb0'; o2.font = '600 10px "JetBrains Mono", monospace'; o2.textAlign = 'left'; o2.fillText('100', cx + r1 * .72 + 3, cy - r1 * .72 - 3); o2.fillText('200 км/ч', cx + r2 * .72 + 3, cy - r2 * .72 - 3); o2.textAlign = 'center';
+  }
   else if (!(sub === 'foot' && W.zoom)) { for (const [a, b] of [[[-16, 0], [-6, 0]], [[6, 0], [16, 0]], [[0, 6], [0, 16]]]) { o2.beginPath(); o2.moveTo(cx + a[0], cy + a[1]); o2.lineTo(cx + b[0], cy + b[1]); o2.stroke(); } o2.fillStyle = '#ff5a4a'; o2.fillRect(cx - 1.5, cy - 1.5, 3, 3); }
   else { o2.beginPath(); o2.arc(cx, cy, 3, 0, 7); o2.fillStyle = '#ff5a4a'; o2.fill(); o2.strokeStyle = '#000a'; o2.lineWidth = 60; o2.beginPath(); o2.arc(cx, cy, Math.min(SW, SH) * .42 + 30, 0, 7); o2.stroke(); }
   // радар
@@ -951,6 +1041,7 @@ function renderMenu() {
 function pause() { if (state !== 'play') return; state = 'pause'; W.firing = false; show('pause'); $('#pQual').textContent = `Тени ${renderer.shadowMap.enabled ? sun.shadow.mapSize.x + ' px' : 'выключены'}, разрешение ×${pixelRatio}${QUALS[qi].post ? ', свечение и цветокоррекция' : ''}.`; }
 function resume() { state = 'play'; show(null); last = performance.now(); }
 $('#pResume').addEventListener('click', resume);
+for (const b of document.querySelectorAll('.tbtn')) b.addEventListener('click', toggleNight);
 for (const b of document.querySelectorAll('.qbtn')) b.addEventListener('click', () => { cycleQuality(); if (state === 'pause') pause.refresh?.(); $('#pQual').textContent = `Тени ${renderer.shadowMap.enabled ? sun.shadow.mapSize.x + ' px' : 'выключены'}, разрешение ×${pixelRatio}${QUALS[qi].post ? ', свечение и цветокоррекция' : ''}.`; });
 $('#pRestart').addEventListener('click', () => startGame(mode));
 $('#pMenu').addEventListener('click', toMenu); $('#oMenu').addEventListener('click', toMenu); $('#oAgain').addEventListener('click', () => startGame(mode));
@@ -991,11 +1082,11 @@ function loop(t) {
   }
   updCars(dt); updFx(dt); updColumns(dt);
   flashT -= dt; flashLight.intensity = flashT > 0 ? flashLight.intensity * .85 : 0;
-  updCamera(dt); updateTreeShadows(camera.position); sunGlow.position.copy(camera.position).addScaledVector(sunDir, 20000);
+  updCamera(dt); if (night) stars.position.copy(camera.position); updateTreeShadows(camera.position); sunGlow.position.copy(camera.position).addScaledVector(sunDir, 20000);
   const rl = getRunwayLights(); if (rl) rl.visible = Math.hypot(camera.position.x - AIR.x, camera.position.z - AIR.z) < 15000;
   audio.tickVoices();
   if (muzzleFlash.visible) { muzzleLight.position.copy(muzzleFlash.position); muzzleLight.intensity = 60 + Math.random() * 60; } else muzzleLight.intensity = 0;
-  renderFrame(); drawOverlay();
+  renderThermal(); renderFrame(); drawOverlay();
   requestAnimationFrame(loop);
 }
 
@@ -1003,12 +1094,12 @@ function loop(t) {
 (async () => {
   applyQuality(true); setLoad(.05); await tick();
   buildPlane(); buildTruck(); buildAK(); buildDroneModels();
-  await buildWorld(); buildCars(); setLoad(.95); await tick();
+  await buildWorld(); buildCars(); buildNightLights(); buildThermal(); applyTime(); setLoad(.95); await tick();
   // фон меню: пикап у МКАД, вид на город
   mode = 'mog'; sub = 'truck'; truck.pos.set(-8200, 0, 6900); truck.yaw = Math.atan2(8200, 6900); look.yaw = truck.yaw; look.pitch = .12; plane.visible = false; view = 'tp';
   truckPhysics(0, 0, 0); updCamera(.016); view = 'fp';
   $('#load').hidden = true; state = 'menu'; renderMenu(); show('menu'); checkRotate();
   requestAnimationFrame(loop);
-  if (location.search.includes('debug')) window.__g = { st, truck, player, look, drones, W, joyL, joyR, input, startGame, spawnUav, spawnFpv, missiles, MSL, get UP() { return UP; }, launchMissile, toggleIgla, igla, openUpgrade, get qi() { return qi; }, setQ: v => { qi = v; applyQuality(true); }, get composer() { return composer; }, scene, camera, renderer, sun, pickUpgrade, get upPool() { return upPool; }, get state() { return state; }, get sub() { return sub; }, toggleExit, get hp() { return hp; }, get score() { return score; }, setView: v => { view = v; } };
+  if (location.search.includes('debug')) window.__g = { st, truck, player, look, drones, W, joyL, joyR, input, startGame, spawnUav, spawnFpv, missiles, MSL, get UP() { return UP; }, launchMissile, toggleIgla, toggleNight, get night() { return night; }, thermal, igla, openUpgrade, get qi() { return qi; }, setQ: v => { qi = v; applyQuality(true); }, get composer() { return composer; }, scene, camera, renderer, sun, pickUpgrade, get upPool() { return upPool; }, get state() { return state; }, get sub() { return sub; }, toggleExit, get hp() { return hp; }, get score() { return score; }, setView: v => { view = v; } };
   if ('serviceWorker' in navigator && window.isSecureContext && !window.Capacitor && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

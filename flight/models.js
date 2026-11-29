@@ -128,7 +128,7 @@ export function buildPickup(truck) {
   mk(yawG, new THREE.BoxGeometry(.32, .08, .22), ped, 0, -.25, 0);   // вертлюг
   for (const s of [-1, 1]) mk(yawG, new THREE.BoxGeometry(.03, .26, .14), ped, s * .14, -.13, 0);
   const pitchG = new THREE.Group(); yawG.add(pitchG); truck.gunPitchG = pitchG;
-  buildDShK(pitchG);
+  const gun = new THREE.Group(); pitchG.add(gun); truck.gunModel = gun; buildDShK(gun);
   truck.muzzle.position.set(0, .02, -1.86); pitchG.add(truck.muzzle);
   g.traverse(o => { if (o.isMesh && o.castShadow === false && o.material !== glass) o.castShadow = true; });
 }
@@ -154,11 +154,14 @@ export function buildDShK(p) {
   const brake = latheZ([[.03, -1.68], [.058, -1.68], [.058, -1.73], [.045, -1.735], [.045, -1.76], [.058, -1.765], [.058, -1.82], [.03, -1.82]].map(([r, y]) => [r, -y]), 18);
   mk(p, brake, blued, 0, .02, 0);
   // кольцевой зенитный прицел и мушка
-  const ring = mk(p, new THREE.TorusGeometry(.1, .005, 6, 32), worn, 0, .2, -.42);
-  mk(p, new THREE.TorusGeometry(.05, .004, 6, 24), worn, 0, .2, -.42);
-  for (const r of [0, Math.PI / 2]) mk(p, new THREE.BoxGeometry(.2, .004, .004), worn, 0, .2, -.42, 0, 0, r);
-  mk(p, new THREE.BoxGeometry(.012, .1, .012), worn, 0, .12, -.42); void ring;
-  mk(p, new THREE.BoxGeometry(.012, .06, .012), worn, 0, .09, .2);   // целик
+  // зенитный кольцевой прицел на высоких стойках: глаз в 1,2 м за кольцом, радиусы колец = упреждение 100 и 200 км/ч
+  const SH = .3, L = 1.2, R1 = L * 27.8 / 840, R2 = L * 55.6 / 840;
+  mk(p, new THREE.TorusGeometry(R2, .0028, 6, 40), worn, 0, SH, -.42, 0, 0, 0, false);
+  mk(p, new THREE.TorusGeometry(R1, .0024, 6, 32), worn, 0, SH, -.42, 0, 0, 0, false);
+  for (const r of [0, Math.PI / 2]) mk(p, new THREE.BoxGeometry(R2 * 2, .0018, .002), worn, 0, SH, -.42, 0, 0, r, false);
+  mk(p, new THREE.BoxGeometry(.008, SH - R2 - .05, .008), worn, 0, (SH - R2 + .05) / 2, -.42);   // стойка кольца
+  mk(p, new THREE.TorusGeometry(.0055, .0016, 6, 16), worn, 0, SH, .2, 0, 0, 0, false);   // диоптр целика
+  mk(p, new THREE.BoxGeometry(.006, SH - .11 - .006, .006), worn, 0, (SH + .11 - .006) / 2, .2);
   mk(p, new THREE.BoxGeometry(.01, .04, .01), worn, 0, .07, -1.6);
   // патронный короб с лентой
   mk(p, new THREE.BoxGeometry(.13, .2, .3), green, -.17, -.06, .02);

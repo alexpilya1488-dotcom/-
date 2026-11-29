@@ -129,9 +129,11 @@ const facadeTex = canvasTex(1536, 512, (x, W, h) => {
       for (let b = 0; b < 4; b++) { x.fillStyle = '#faf4e6'; x.fillRect(ox + b * 128, f * 128, 12, 128); win(ox + b * 128 + 40, f * 128 + 18, 48, 82, '#fbf7ee'); x.fillStyle = '#fbf6ec'; x.fillRect(ox + b * 128 + 34, f * 128 + 10, 60, 7); } } }
 });
 facadeTex.anisotropy = 8;
+export const nightU = { value: 0 };   // 0 — день, 1 — ночь: в окнах загорается свет
 function facadeMaterial(instanced, color = 0xffffff, kind = 2) {
   const m = new THREE.MeshStandardMaterial({ map: facadeTex, color, roughness: .85, metalness: .02 });
   m.onBeforeCompile = sh => {
+    sh.uniforms.uNight = nightU;
     const mat = instanced ? 'modelMatrix * instanceMatrix' : 'modelMatrix';
     sh.vertexShader = (instanced ? 'attribute float aKind;\n' : '') + 'varying vec2 vF; varying float vRoof; varying float vKind;\n' + sh.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
     {
@@ -142,12 +144,18 @@ function facadeMaterial(instanced, color = 0xffffff, kind = 2) {
       vF = vec2(dot(wpF.xz, tF) / 46.0, wpF.y / 13.6);
       vKind = ${instanced ? 'aKind' : kind.toFixed(1)};
     }`);
-    sh.fragmentShader = 'varying vec2 vF; varying float vRoof; varying float vKind;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
+    sh.fragmentShader = 'uniform float uNight; varying vec2 vF; varying float vRoof; varying float vKind;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
       vec2 fuvF = vec2((fract(vF.x) + vKind) / 3.0, fract(vF.y));
       vec4 sampledDiffuseColor = textureGrad(map, fuvF, dFdx(vF) * vec2(1.0 / 3.0, 1.0), dFdy(vF) * vec2(1.0 / 3.0, 1.0));
       if (vRoof > .5) sampledDiffuseColor = vec4(.34, .34, .35, 1.0);
       if (vRoof < .5 && vF.y < .26) sampledDiffuseColor.rgb *= .78;
-      diffuseColor *= sampledDiffuseColor;`);
+      diffuseColor *= sampledDiffuseColor;
+      if (uNight > 0.0 && vRoof < .5) {   // ночью часть окон светится тёплым или холодным светом
+        vec2 cell = floor(vF * 4.0) + vKind * 17.0; float hw = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+        float win = step(.03, sampledDiffuseColor.b - sampledDiffuseColor.r);
+        vec3 lit = hw < .22 ? vec3(1.0, .72, .38) : hw < .3 ? vec3(.75, .85, 1.0) : vec3(0.0);
+        totalEmissiveRadiance += win * lit * 1.6 * uNight;
+      }`);
   };
   return m;
 }
