@@ -29,7 +29,7 @@ jobs:
       - name: Подготовить проект
         run: |
           mkdir -p build/www
-          cp flight/index.html flight/sim.js flight/manifest.webmanifest flight/*.png build/www/
+          cp flight/index.html flight/game.js flight/world.js flight/plane.js flight/manifest.webmanifest flight/*.png build/www/
           cp -r flight/lib build/www/
           cp package.json build/
           cat > build/capacitor.config.json <<'JSON'
@@ -79,7 +79,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: flight-latest
-          name: Небо Москвы (авиасимулятор)
+          name: Небо Москвы: ПВО
           body: Скачайте NeboMoskvy.apk и установите на Android.
           files: NeboMoskvy.apk
           make_latest: false

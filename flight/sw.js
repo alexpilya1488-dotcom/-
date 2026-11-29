@@ -1,8 +1,8 @@
 // Игра работает без интернета после первого запуска.
-const CACHE = 'msk-v1';
+const CACHE = 'pvo-v1';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png',
   './lib/three.module.js', './lib/three.core.js',
-  './sim.js', './lib/addons/objects/Sky.js', './lib/addons/utils/BufferGeometryUtils.js'];
+  './game.js', './world.js', './plane.js', './lib/addons/objects/Sky.js', './lib/addons/utils/BufferGeometryUtils.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
