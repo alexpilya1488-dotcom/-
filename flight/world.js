@@ -37,11 +37,15 @@ const sunDir = new V3().setFromSphericalCoords(1, (90 - 36) * D2R, 205 * D2R);
 const sky = new Sky(); sky.scale.setScalar(60000); scene.add(sky);
 {
   const u = sky.material.uniforms;
-  u.turbidity.value = 2.4; u.rayleigh.value = 1.9; u.mieCoefficient.value = .004; u.mieDirectionalG.value = .86;
+  u.turbidity.value = 2; u.rayleigh.value = 1.15; u.mieCoefficient.value = .003; u.mieDirectionalG.value = .86;
   u.sunPosition.value.copy(sunDir);
   if (u.cloudCoverage) { u.cloudCoverage.value = .26; u.cloudDensity.value = .45; u.cloudElevation.value = .55; }
 }
-scene.fog = new THREE.FogExp2(0xaec3d8, .000026);
+// небо темнее и насыщеннее: свой множитель поверх модели атмосферы
+sky.material.uniforms.uSkyK = { value: .62 };
+sky.material.fragmentShader = 'uniform float uSkyK;\n' + sky.material.fragmentShader.replace('gl_FragColor = vec4( texColor, 1.0 );', 'float lumS = dot( texColor, vec3( .2126, .7152, .0722 ) ); texColor = mix( vec3( lumS ), texColor, 1.3 ) * uSkyK; gl_FragColor = vec4( max( texColor, 0.0 ), 1.0 );');
+sky.material.needsUpdate = true;
+scene.fog = new THREE.FogExp2(0x7f98b6, .000026);
 const hemi = new THREE.HemisphereLight(0xd4e6ff, 0x6a5e48, 1.25); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0dc, 3.4);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
@@ -211,8 +215,8 @@ async function buildWorld() {
     field.setRGB(.33 + n2 * .14, .42 + n * .12, .2 + n2 * .06);
     if (vnoise(x / 1500 + 9, z / 1500) > .72) field.lerp(new THREE.Color(0x9a8a5a), .6);
     c.copy(field);
-    if ((fbm(x / 2600 + 3, z / 2600) > .56 && r > 10800) || inPark(x, z)) c.lerp(forest, .85);
-    const cityK = clamp((11800 - r) / 1800, 0, 1) * (inPark(x, z) ? .2 : 1);
+    if ((fbm(x / 2600 + 3, z / 2600) > .56 && r > 9800) || inPark(x, z)) c.lerp(forest, .85);
+    const cityK = clamp((9600 - r) / 1400, 0, 1) * (inPark(x, z) ? .2 : 1);
     const urban = cityC.clone().lerp(new THREE.Color(0x3f5a34), clamp(n3 * 1.3 - .25, 0, .75));
     c.lerp(urban, cityK * (.85 + n2 * .15));
     if (nearAirfield(x, z, 200)) c.setRGB(.36, .5, .25);
@@ -221,7 +225,37 @@ async function buildWorld() {
   gg.setAttribute('color', new THREE.BufferAttribute(cols, 3));
   const detail = canvasTex(512, 512, (x, w, h) => { x.fillStyle = '#d9d9d9'; x.fillRect(0, 0, w, h); for (let i = 0; i < 9000; i++) { const v = 170 + Math.random() * 85 | 0; x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 1 + Math.random() * 3); } });
   detail.wrapS = detail.wrapT = THREE.RepeatWrapping; detail.repeat.set(G / 180, G / 180);
-  const ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ map: detail, vertexColors: true, roughness: 1 }));
+  const noiseTex = (seed, fn) => canvasTex(512, 512, fn, true);
+  const grassT = noiseTex(1, (x, w, h) => { x.fillStyle = '#d8d8d0'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 26000; i++) { const v = 150 + Math.random() * 105 | 0, g = Math.min(255, v + 10 + Math.random() * 20 | 0); x.strokeStyle = `rgba(${v - 20},${g},${v - 40},.55)`; x.lineWidth = 1; const px = Math.random() * w, py = Math.random() * h, a = -Math.PI / 2 + (Math.random() - .5) * .9, L = 2 + Math.random() * 6; x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * L, py + Math.sin(a) * L); x.stroke(); }
+    for (let i = 0; i < 160; i++) { x.fillStyle = `rgba(${120 + Math.random() * 60 | 0},${110 + Math.random() * 40 | 0},70,.25)`; x.beginPath(); x.arc(Math.random() * w, Math.random() * h, 4 + Math.random() * 14, 0, 7); x.fill(); } });
+  const dirtT = noiseTex(2, (x, w, h) => { x.fillStyle = '#c4ad8c'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 20000; i++) { const v = 120 + Math.random() * 110 | 0; x.fillStyle = `rgba(${v},${v * .86 | 0},${v * .66 | 0},.5)`; x.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 1 + Math.random() * 3); }
+    for (let i = 0; i < 300; i++) { x.fillStyle = `rgba(90,80,70,${Math.random() * .4})`; x.beginPath(); x.arc(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 0, 7); x.fill(); } });
+  const paveT = noiseTex(3, (x, w, h) => { x.fillStyle = '#c9c8c4'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 24000; i++) { const v = 150 + Math.random() * 90 | 0; x.fillStyle = `rgba(${v},${v},${v - 4},.45)`; x.fillRect(Math.random() * w, Math.random() * h, 1, 1); }
+    x.strokeStyle = 'rgba(60,60,60,.35)'; x.lineWidth = 1.2; for (let i = 0; i < 40; i++) { let px = Math.random() * w, py = Math.random() * h; x.beginPath(); x.moveTo(px, py); for (let k = 0; k < 6; k++) { px += (Math.random() - .5) * 40; py += (Math.random() - .5) * 40; x.lineTo(px, py); } x.stroke(); }
+    for (let i = 0; i < 30; i++) { x.fillStyle = `rgba(40,40,40,${.1 + Math.random() * .15})`; x.beginPath(); x.ellipse(Math.random() * w, Math.random() * h, 8 + Math.random() * 30, 5 + Math.random() * 16, Math.random() * 3, 0, 7); x.fill(); } });
+  const macroT = canvasTex(256, 256, (x, w, h) => { const im = x.createImageData(w, h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const k = (j * w + i) * 4; im.data[k] = fbm(i / 22, j / 22) * 255; im.data[k + 1] = vnoise(i / 9 + 5, j / 9) * 255; im.data[k + 2] = vnoise(i / 4 + 11, j / 4) * 255; im.data[k + 3] = 255; } x.putImageData(im, 0, 0); }, false);
+  for (const t of [grassT, dirtT, paveT, macroT]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
+  const groundMat = new THREE.MeshStandardMaterial({ map: detail, vertexColors: true, roughness: 1 });
+  groundMat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, { tGrass: { value: grassT }, tDirt: { value: dirtT }, tPave: { value: paveT }, tMacro: { value: macroT } });
+    sh.vertexShader = 'varying vec3 vGW;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vGW = (modelMatrix * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = 'uniform sampler2D tGrass, tDirt, tPave, tMacro; varying vec3 vGW;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
+      vec2 gp = vGW.xz; float gr = length(gp);
+      vec3 mc = texture2D(tMacro, gp / 520.0).rgb, mc2 = texture2D(tMacro, gp / 83.0 + .31).rgb;
+      vec3 grass = texture2D(tGrass, gp / 6.0).rgb * mix(.85, 1.15, texture2D(tGrass, gp / 37.0 + .5).g);
+      vec3 dirt = texture2D(tDirt, gp / 8.0).rgb, pave = texture2D(tPave, gp / 5.0).rgb;
+      float city = clamp((9600.0 - gr) / 1400.0, 0.0, 1.0);
+      float dirtK = smoothstep(.58, .78, mc2.g) * (1.0 - city * .5) + smoothstep(.7, .9, mc.r) * .5;
+      vec3 nat = mix(grass, dirt * vec3(1.25, 1.1, 1.0), clamp(dirtK, 0.0, 1.0));
+      float paveK = city * smoothstep(.42, .6, mc2.r);
+      vec3 det = mix(nat, pave * 1.05, paveK);
+      float far = smoothstep(500.0, 2600.0, distance(vGW, cameraPosition));
+      diffuseColor.rgb *= mix(det * 1.05, vec3(.95), far);`);
+  };
+  const ground = new THREE.Mesh(gg, groundMat);
   ground.receiveShadow = true; scene.add(ground);
   setLoad(.15); await tick();
 
@@ -252,11 +286,11 @@ async function buildWorld() {
     const PAL_C = [0xf2c97a, 0xf4e2b8, 0xe9b3a0, 0xf6efe0, 0xe8c48e, 0xd9e0c8, 0xf0d0a8];
     const STEP = 230;
     for (let gx = -13000; gx <= 13000; gx += STEP) for (let gz = -13000; gz <= 13000; gz += STEP) {
-      const r0 = Math.hypot(gx, gz); if (r0 > 13200) continue;
+      const r0 = Math.hypot(gx, gz); if (r0 > 9400) continue;   // компактный город
       const n = r0 < 3200 ? 2 : (rnd() < .5 ? 2 : 1);
       for (let k = 0; k < n; k++) {
         const x = gx + (rnd() - .5) * 170, z = gz + (rnd() - .5) * 170, r = Math.hypot(x, z);
-        const dens = r < 10400 ? .93 : .32 * (1 - (r - 10400) / 2800); if (rnd() > dens) continue;
+        const dens = r < 8200 ? .93 : .45 * (1 - (r - 8200) / 1200); if (rnd() > dens) continue;
         if (riverDist(x, z) < RIVER_W / 2 + 70) continue;
         if (inPark(x, z) || nearAirfield(x, z)) continue;
         if (RINGS.some(q => Math.abs(r - q.r) < q.w / 2 + 35)) continue;

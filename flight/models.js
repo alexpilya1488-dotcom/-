@@ -1,6 +1,7 @@
 // Детальные модели: пикап МОГ, ДШК, АК-74, ПЗРК «Игла», ракета 9М39, «Герань-2», реактивная «Герань-3», FPV-дрон.
 // Размеры в метрах, вперёд — по −Z.
 import { THREE, canvasTex } from './world.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const V2 = THREE.Vector2;
 const std = (color, roughness = .6, metalness = .1, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
@@ -299,8 +300,8 @@ function geranBody(g, mat, dark, opts = {}) {
     const noz = new THREE.Mesh(new THREE.CircleGeometry(.1, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .45, .15).multiplyScalar(2.5), toneMapped: false })); noz.position.set(0, .3, 1.7); g.add(noz);
   }
 }
-export function buildGeran(g) { const mat = std(0x2b2d30, .58, .2, { map: grime }); geranBody(g, mat, std(0x151617, .7, .3)); g.traverse(o => { if (o.isMesh) o.castShadow = true; }); }
-export function buildGeranJet(g) { const mat = std(0x3e4247, .45, .35, { map: grime }); geranBody(g, mat, std(0x151617, .7, .3), { jet: true }); g.scale.set(1.08, 1.08, 1.18); g.traverse(o => { if (o.isMesh) o.castShadow = true; }); }
+export function buildGeran(g) { const mat = std(0x8e9399, .55, .25, { map: grime }); geranBody(g, mat, std(0x151617, .7, .3)); g.traverse(o => { if (o.isMesh) o.castShadow = true; }); }
+export function buildGeranJet(g) { const mat = std(0xa3a8ad, .45, .35, { map: grime }); geranBody(g, mat, std(0x151617, .7, .3), { jet: true }); g.scale.set(1.08, 1.08, 1.18); g.traverse(o => { if (o.isMesh) o.castShadow = true; }); }
 
 // ---------- FPV-дрон с выстрелом ПГ-7 ----------
 export function buildFpv(g) {
@@ -368,4 +369,103 @@ export function buildRoofPost(g, w, d) {
   for (let i = 0; i < 3; i++) mk(g, new THREE.BoxGeometry(.6, .3, .45), olive, ex - 6.5, .15 + i * .31, 2.2);
   mk(g, new THREE.CylinderGeometry(.18, .18, .26, 16), std(0xd8d4c4, .5, .1), ex - 5.6, .13, 2.3);   // катушки оптоволокна
   return new THREE.Vector3(ex - 8, .05, 0);   // где стоит перехватчик
+}
+
+
+// ---------- городские машины: седан, хэтчбек, «Газель» (одна геометрия с цветами вершин: 1 — краска, тёмное — стёкла и шины) ----------
+function tint(g, v) { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); const a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) { a[i] = v[0]; a[i + 1] = v[1]; a[i + 2] = v[2]; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; }
+function sideExtrude(pts, width, arches, bevel = .05) {
+  const sh = new THREE.Shape(); sh.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) { const [z, y] = pts[i]; sh.lineTo(z, y); }
+  // низ с арками колёс: от заднего края к переднему
+  const bot = pts[pts.length - 1][1], [za, zb] = arches, r = .4;
+  sh.lineTo(pts[pts.length - 1][0], bot);
+  sh.lineTo(zb + r + .04, bot); sh.absarc(zb, bot, r, 0, Math.PI, false); sh.lineTo(za + r + .04, bot); sh.absarc(za, bot, r, 0, Math.PI, false); sh.lineTo(pts[0][0], bot);
+  return new THREE.ExtrudeGeometry(sh, { depth: width, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 8 }).rotateY(-Math.PI / 2).translate(width / 2, 0, 0);
+}
+function glassExtrude(pts, width) { const sh = new THREE.Shape(); pts.forEach(([z, y], i) => i ? sh.lineTo(z, y) : sh.moveTo(z, y)); return new THREE.ExtrudeGeometry(sh, { depth: width, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(width / 2, 0, 0); }
+function wheelsGeo(zs, x, r = .31) { const out = []; for (const z of zs) for (const s of [-1, 1]) { out.push(tint(new THREE.CylinderGeometry(r, r, .2, 14).rotateZ(Math.PI / 2).translate(s * x, r, z), [.06, .06, .06])); out.push(tint(new THREE.CylinderGeometry(r * .55, r * .55, .21, 10).rotateZ(Math.PI / 2).translate(s * x, r, z), [.55, .55, .58])); } return out; }
+function lights(zf, zr, yf, x, w = .3) { return [tint(new THREE.BoxGeometry(w, .1, .04).translate(-x, yf, zf), [3, 3, 2.8]), tint(new THREE.BoxGeometry(w, .1, .04).translate(x, yf, zf), [3, 3, 2.8]), tint(new THREE.BoxGeometry(w, .1, .04).translate(-x, yf, zr), [2, .1, .08]), tint(new THREE.BoxGeometry(w, .1, .04).translate(x, yf, zr), [2, .1, .08])]; }
+export function carGeometries() {
+  // вперёд — −Z; z — вдоль, y — вверх
+  const sedan = mergeGeometries([
+    tint(sideExtrude([[2.3, .62], [2.18, .86], [1.25, .94], [.7, 1.38], [-.4, 1.4], [-1.05, .96], [-2.1, .84], [-2.32, .6]], 1.66, [1.36, -1.36]), [1, 1, 1]),
+    tint(glassExtrude([[1.29, .94], [.74, 1.355], [-.44, 1.37], [-1.14, .95]], 1.8), [.08, .09, .1]),
+    ...wheelsGeo([1.36, -1.36], .78), ...lights(-2.36, 2.33, .7, .58),
+    tint(new THREE.BoxGeometry(1.7, .14, .1).translate(0, .4, -2.32), [.12, .12, .12]), tint(new THREE.BoxGeometry(1.7, .14, .1).translate(0, .4, 2.3), [.12, .12, .12])
+  ].map(g => fixCar(g)));
+  const hatch = mergeGeometries([
+    tint(sideExtrude([[1.95, .62], [1.98, 1.0], [1.7, 1.42], [-.35, 1.45], [-.95, .98], [-1.9, .84], [-2.0, .6]], 1.64, [1.22, -1.25]), [1, 1, 1]),
+    tint(glassExtrude([[2.01, 1.0], [1.72, 1.405], [-.39, 1.425], [-1.0, .97]], 1.78), [.08, .09, .1]),
+    ...wheelsGeo([1.22, -1.25], .77, .3), ...lights(-2.04, 2.0, .72, .56)
+  ].map(g => fixCar(g)));
+  const van = mergeGeometries([
+    tint(sideExtrude([[2.7, .7], [2.7, 2.25], [-1.3, 2.28], [-1.75, 1.6], [-2.55, 1.05], [-2.62, .7]], 1.92, [1.6, -1.6], .06), [1, 1, 1]),
+    tint(glassExtrude([[-1.45, 2.08], [-1.83, 1.5], [-1.84, 1.3], [-.9, 1.3], [-.9, 2.08]], 2.08), [.08, .09, .1]),
+    tint(new THREE.BoxGeometry(2.07, .45, 3.0).translate(0, 1.65, .95), [.09, .1, .11]),
+    ...wheelsGeo([1.6, -1.6], .82, .36), ...lights(-2.66, 2.74, .85, .66)
+  ].map(g => fixCar(g)));
+  return { sedan, hatch, van };
+}
+function fixCar(g) { // арки «за пределами» (z = 9) у стёкол — просто срезаем низ, оставляя только полосу стёкол
+  return g.index ? g.toNonIndexed() : g;
+}
+
+// ---------- солдат с автоматом (поворачивается всем телом, руки держат АК) ----------
+export function buildSoldier(g) {
+  const cam = std(0x5c6142, .9, 0, { map: camoTex }), vest = std(0x3f442e, .85, .05), skin = std(0xc89a7a, .7, 0), boot = std(0x1b1b1b, .8, .1), helm = std(0x4a5236, .6, .1), black = std(0x141414, .5, .5);
+  camoTex.repeat?.set(1, 1);
+  const body = new THREE.Group(); g.add(body); g.userData.body = body;
+  for (const s of [-1, 1]) {
+    mk(body, new THREE.CylinderGeometry(.075, .065, .82, 8), cam, s * .1, .45, 0);
+    mk(body, new THREE.BoxGeometry(.12, .1, .26), boot, s * .1, .05, -.04);
+  }
+  mk(body, new THREE.BoxGeometry(.36, .2, .22), cam, 0, .92, 0);
+  mk(body, new THREE.BoxGeometry(.4, .5, .26), vest, 0, 1.25, 0);
+  for (let i = 0; i < 3; i++) mk(body, new THREE.BoxGeometry(.08, .14, .06), vest, -.12 + i * .12, 1.15, -.15);
+  mk(body, new THREE.BoxGeometry(.3, .35, .16), std(0x4a4f36, .9, 0), 0, 1.25, .2);   // рюкзак
+  mk(body, new THREE.CylinderGeometry(.06, .07, .1, 8), skin, 0, 1.56, 0);
+  mk(body, new THREE.SphereGeometry(.105, 12, 10), skin, 0, 1.68, 0);
+  mk(body, new THREE.SphereGeometry(.13, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), helm, 0, 1.72, 0);
+  mk(body, new THREE.BoxGeometry(.16, .04, .02), std(0x222222, .3, .5), 0, 1.69, -.1);   // очки
+  // руки и автомат — повернуть по тангажу прицеливания
+  const arms = new THREE.Group(); arms.position.set(0, 1.42, 0); body.add(arms); g.userData.arms = arms;
+  mk(arms, new THREE.CylinderGeometry(.05, .045, .42, 8), cam, .17, -.05, -.14, -1.2, 0, .3);
+  mk(arms, new THREE.CylinderGeometry(.05, .045, .45, 8), cam, -.12, -.06, -.28, -1.35, 0, -.4);
+  const ak = new THREE.Group(); ak.position.set(.06, -.02, -.25); arms.add(ak);
+  mk(ak, new THREE.BoxGeometry(.05, .07, .3), black, 0, 0, .0); mk(ak, new THREE.BoxGeometry(.055, .06, .2), std(0x5a2618, .55, 0), 0, -.005, -.24);
+  mk(ak, new THREE.CylinderGeometry(.012, .012, .3, 6).rotateX(Math.PI / 2), black, 0, .01, -.46); mk(ak, new THREE.BoxGeometry(.04, .17, .05), std(0x7a3214, .5, 0), 0, -.1, -.06, .3);
+  mk(ak, new THREE.BoxGeometry(.045, .07, .28), std(0x6a3518, .5, 0), 0, -.02, .28);
+  const muzzle = new THREE.Object3D(); muzzle.position.set(0, .01, -.62); ak.add(muzzle); g.userData.muzzle = muzzle;
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+}
+
+// ---------- «Налётчик»: ударный БПЛА-перехватчик самолётного типа (высокоплан, V-хвост, толкающий винт) ----------
+export function buildRaider(g) {
+  const skin = std(0x4f565c, .45, .3, { map: grime }), dark = std(0x18191a, .6, .4), warm = std(0x7a2a1c, .5, .2), glass = std(0x0e1418, .1, .6);
+  mk(g, latheZ([[0, .95], [.07, .88], [.12, .7], [.13, .3], [.12, -.4], [.08, -.75], [.05, -.85]], 18), skin);   // фюзеляж 1,8 м
+  mk(g, new THREE.SphereGeometry(.07, 12, 8), glass, 0, -.06, -.72).scale.set(1, .8, 1.3);   // купол камеры
+  mk(g, new THREE.CylinderGeometry(.05, .05, .16, 12).rotateX(Math.PI / 2), warm, 0, -.02, -.95);   // боевая часть
+  const wing = new THREE.Shape(); wing.moveTo(-1.25, -.12); wing.lineTo(1.25, -.12); wing.lineTo(1.2, .12); wing.lineTo(-1.2, .12); wing.lineTo(-1.25, -.12);
+  mk(g, new THREE.ExtrudeGeometry(wing, { depth: .03, bevelEnabled: true, bevelThickness: .015, bevelSize: .015, bevelSegments: 2 }).rotateX(Math.PI / 2), skin, 0, .14, -.05);
+  for (const s of [-1, 1]) { mk(g, new THREE.BoxGeometry(.02, .1, .2), skin, s * 1.24, .12, -.02); mk(g, new THREE.BoxGeometry(.5, .012, .06), dark, s * .8, .13, .08); }   // законцовки и элероны
+  for (const s of [-1, 1]) { const t = mk(g, new THREE.BoxGeometry(.45, .015, .17), skin, s * .2, .12, .72); t.rotation.z = s * .65; }   // V-хвост
+  mk(g, new THREE.CylinderGeometry(.06, .07, .12, 12).rotateX(Math.PI / 2), dark, 0, 0, .9);
+  const prop = new THREE.Group(); prop.position.z = .98; prop.name = 'prop'; g.add(prop);
+  for (let i = 0; i < 2; i++) mk(prop, new THREE.BoxGeometry(.04, .44, .012), dark, 0, 0, 0, 0, .3, i * Math.PI / 2 * 2);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(.24, 20), new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: .15, depthWrite: false, side: THREE.DoubleSide })); prop.add(disc);
+  for (const s of [-1, 1]) mk(g, new THREE.CylinderGeometry(.003, .003, .2, 4), dark, s * .05, .2, .3);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+}
+// пневмокатапульта и наземная станция управления
+export function buildLaunchSite(g) {
+  const steel = std(0x3a3d3f, .55, .6), olive = std(0x4b5532, .75, .2), dark = std(0x1d1f20, .7, .4);
+  const rail = mk(g, new THREE.BoxGeometry(.3, .15, 6), steel, 0, 1.1, 0); rail.rotation.x = .17;
+  for (const z of [-2.4, 0, 2.4]) { const h = 1.1 - z * .17 * .98; mk(g, new THREE.BoxGeometry(.08, h, .08), steel, -.5, h / 2, z); mk(g, new THREE.BoxGeometry(.08, h, .08), steel, .5, h / 2, z); mk(g, new THREE.BoxGeometry(1.1, .06, .06), steel, 0, h - .05, z); }
+  mk(g, new THREE.CylinderGeometry(.18, .18, 1.2, 12).rotateZ(Math.PI / 2), olive, 0, .4, 2.6);   // баллон
+  mk(g, new THREE.BoxGeometry(1.4, .05, .7), std(0x6a5236, .85, 0), 3.5, .78, 1.5); for (const [x, z] of [[-.6, -.3], [.6, -.3], [-.6, .3], [.6, .3]]) mk(g, new THREE.BoxGeometry(.04, .78, .04), dark, 3.5 + x, .39, 1.5 + z);
+  mk(g, new THREE.BoxGeometry(.36, .24, .02), dark, 3.4, .95, 1.4, -.3); mk(g, new THREE.BoxGeometry(.4, .14, .3), olive, 3.9, .86, 1.5);
+  mk(g, new THREE.CylinderGeometry(.03, .04, 4, 8), dark, 4.6, 2, 2.4); mk(g, new THREE.BoxGeometry(.5, .5, .05), std(0xdedede, .5, .1), 4.6, 3.8, 2.4);
+  for (let i = 0; i < 4; i++) mk(g, new THREE.BoxGeometry(.9, .45, .55), olive, -2.4, .23 + (i % 2) * .46, 1.2 + (i > 1 ? .6 : 0));   // ящики с «Налётчиками»
+  return new THREE.Vector3(0, 1.75, -3.2);   // точка схода с катапульты (локально, вперёд — −Z)
 }
