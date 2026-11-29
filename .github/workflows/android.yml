@@ -41,9 +41,8 @@ jobs:
           grep -q 'android.permission.CAMERA' "$M"
           RES=android/app/src/main/res
           rm -rf "$RES/mipmap-anydpi-v26"
-          for p in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
-            d=${p%%:*}; s=${p##*:}
-            convert icon-512.png -resize ${s}x${s} "$RES/mipmap-$d/ic_launcher.png"
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            cp "android-icons/$d.png" "$RES/mipmap-$d/ic_launcher.png"
             cp "$RES/mipmap-$d/ic_launcher.png" "$RES/mipmap-$d/ic_launcher_round.png"
           done
 
