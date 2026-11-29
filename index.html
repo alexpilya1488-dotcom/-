@@ -328,7 +328,7 @@ document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click'
 }));
 
 // ---------- установка как приложение ----------
-if ('serviceWorker' in navigator && window.isSecureContext) {
+if ('serviceWorker' in navigator && window.isSecureContext && !window.Capacitor) {
   navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW:', e));
 }
 let installEvt = null;
