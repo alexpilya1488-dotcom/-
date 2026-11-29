@@ -506,7 +506,7 @@ const RDP = { m: 16, S: .75, CL0: .22, CLa: 5.2, aStall: .26, CD0: .026, K: .055
 const RD = { on: false, stock: 0, pos: new V3(), vel: new V3(), q: new THREE.Quaternion(), w: new V3(), motor: 0, bat: 1, t: 0, dead: 0, stab: true, mesh: null, endWhy: '', chase: new V3(), alpha: 0, stall: false };
 function startRaid() {
   const p = findFree(-6400, 5200); RS.g.clear(); RS.g.position.copy(p); RS.yaw = Math.atan2(p.x, p.z); RS.g.rotation.y = RS.yaw; RS.g.visible = true;
-  const st0 = buildLaunchSite(RS.g); RS.start = RS.g.localToWorld(st0.clone());
+  RS.g.updateMatrixWorld(true); const st0 = buildLaunchSite(RS.g); RS.start = RS.g.localToWorld(st0.clone());
   player.pos.copy(RS.g.localToWorld(new V3(5.5, 0, 2.5))); look.yaw = RS.yaw; look.pitch = .2; sub = 'foot'; truck.g.visible = false; plane.visible = false;
   RD.stock = 6; RD.stab = true; if (!RD.mesh) { RD.mesh = new THREE.Group(); buildRaider(RD.mesh); scene.add(RD.mesh); } RD.mesh.visible = true; placeRaiderOnRail();
   OP.jam = []; OP.wind.set((Math.random() - .5) * 8, 0, (Math.random() - .5) * 8);
@@ -515,15 +515,17 @@ function placeRaiderOnRail() { RD.mesh.position.copy(RS.g.localToWorld(new V3(0,
 function launchRaid() {
   if (RD.stock <= 0) { flashWarn('«Налётчики» закончились', true); return; }
   if (RD.dead > 0) return;
-  RD.stock--; Object.assign(RD, { on: true, motor: 1, bat: 1, t: 0, dead: 0, endWhy: '', stall: false });
+  RD.stock--; Object.assign(RD, { hp: 2, on: true, motor: 1, bat: 1, t: 0, dead: 0, endWhy: '', stall: false });
   RD.pos.copy(RS.start); RD.q.setFromEuler(new THREE.Euler(.17, RS.yaw, 0, 'YXZ')); RD.vel.set(0, 0, -32).applyQuaternion(RD.q); RD.w.set(0, 0, 0); RD.chase.set(0, 0, 0);
   scopeOff(); sub = 'raid'; view = 'tp'; W.firing = false; ak.visible = false; holdThrottle(true); joyL.y = -1; joyL.render(); setupControls();
   sfx.launch(); fx('smoke', RS.start.clone(), 3, 2.5, new V3(0, 1, 0), 0xcfcfcf); flashWarn('Катапульта — пуск!', true);
 }
 function rdEnd(why, abort = false) { if (!RD.on || RD.dead > 0) return; RD.dead = why.startsWith('Потеря') ? 1.6 : .01; RD.endWhy = why; }
-function rdFinish() { RD.on = false; RD.dead = 0; sub = 'foot'; view = 'fp'; ak.visible = true; holdThrottle(false); placeRaiderOnRail(); setupControls(); flashWarn(RD.endWhy || 'Полёт завершён', true); hud(); }
+function rdFinish() { RD.on = false; RD.dead = 0; sub = 'foot'; view = 'fp'; if (mode === 'swat') subButtons(); ak.visible = true; holdThrottle(false); placeRaiderOnRail(); setupControls(); flashWarn(RD.endWhy || 'Полёт завершён', true); hud(); }
 function rdDetonate() {
-  if (!RD.on || RD.dead > 0) return; explosion(RD.pos.clone(), 1.1); let hit = false;
+  if (!RD.on || RD.dead > 0) return;
+  if (mode === 'swat') { explosion(RD.pos.clone(), 2.2); const k = swatBlast(RD.pos.clone(), 2.5); RD.mesh.visible = false; rdEnd(k ? `Поражено целей: ${k}` : 'Подрыв: цели не поражены'); return; }   // боевая часть вдвое мощнее FPV
+  explosion(RD.pos.clone(), 1.1); let hit = false;
   for (const d of drones) if (!d.dead && d.pos.distanceTo(RD.pos) < d.r + 10) { hitDrone(d, 99, RD.pos); hit = true; }
   RD.mesh.visible = false; rdEnd(hit ? 'Цель поражена' : 'Подрыв: мимо');
 }
@@ -555,6 +557,12 @@ function rdPhysics(dt, c) {
   RD.w.lerp(new V3(wx, wy, wz), Math.min(1, dt * 12)); const wl = RD.w.length(); if (wl > 1e-6) { _rq.setFromAxisAngle(RD.w.clone().divideScalar(wl), wl * dt); q.multiply(_rq).normalize(); }
   RD.alpha = alpha; RD.stall = stall && V < 30;
   // столкновения и таран
+  if (mode === 'swat') {
+    const hh = houseHit(RD.pos);
+    if (hh) { if (hh.kind === 'glass') { breakGlass(hh.t, p0); RD.vel.multiplyScalar(.85); } else { RD.pos.copy(p0); rdDetonate(); return; } }
+    for (const T of SWT.terr) if (T.alive && T.mesh.position.clone().setY(T.mesh.position.y + 1).distanceToSquared(RD.pos) < 3) { rdDetonate(); return; }
+    if (RD.pos.y < .6 && RD.t > 1) { RD.pos.y = .6; rdDetonate(); return; }
+  }
   if (RD.pos.y < .6) { explosion(RD.pos.clone().setY(1), 1); RD.mesh.visible = false; rdEnd('«Налётчик» разбился'); return; }
   if (RD.t > .6 && hitBuilding(RD.pos)) { RD.pos.copy(p0); explosion(RD.pos.clone(), 1); RD.mesh.visible = false; rdEnd('Удар о здание'); return; }
   for (const d of drones) if (!d.dead && d.pos.distanceToSquared(RD.pos) < (d.r + 4) ** 2) { rdDetonate(); return; }
@@ -723,7 +731,7 @@ function houseHit(p) {
 function shielded(a, b, skipH = null) { const d = a.distanceTo(b), n = Math.ceil(d / .45); for (let i = 1; i < n; i++) { const h = houseHit(new V3().lerpVectors(a, b, i / n)); if (h && (h.kind === 'wall' || h.kind === 'slab') && !(skipH && h.h === skipH && i > n - 6)) return true; } return false; }
 // взрыв боевой части: проломы, стёкла, черепица, обрушение, пожар, машины, деревья, заборы, люди
 function swatBlast(p, k = 1) {
-  let broke = 0, kills = 0;
+  let broke = 0, kills = 0; const alive0 = swAlive();
   const inside = SWT.houses.filter(h => { const l = p.clone().applyMatrix4(h.inv); return Math.abs(l.x) < HW / 2 && Math.abs(l.z) < HD / 2 && l.y < TOP + RH; });   // в замкнутом объёме ударная волна сильнее
   for (const t of SWT.tiles) { if (!t.alive) continue; const d = t.center.distanceTo(p), R = 3.4 * k * (inside.includes(t.h) ? 1.55 : 1);
     if (inside.includes(t.h) && t.win && t.glass) breakGlass(t, p);
@@ -733,6 +741,7 @@ function swatBlast(p, k = 1) {
   if (broke >= 3) SWT.fires.push({ p: p.clone(), t: 35 + Math.random() * 25, acc: 0 });
   for (const T of SWT.terr) { if (!T.alive) continue; const tp = T.mesh.position.clone().add(new V3(0, 1.1, 0)), d = tp.distanceTo(p);
     if (d < (shielded(p, tp) ? 2.3 : 6.2) * k) { killTerr(T, p); kills++; } }
+  kills = Math.max(kills, alive0 - swAlive());
   for (const c of SWT.cars) if (!c.wreck && c.mesh.position.distanceTo(p) < 7.5 * k) wreckCar(c, p);
   for (const tr of SWT.trees) { const d = tr.g.position.distanceTo(p.clone().setY(0)); if (d < 2.4 * k && !tr.gone) shatterTree(tr, p); else if (d < 7 * k && !tr.fall) { tr.fall = 0.001; tr.axis = new V3().subVectors(tr.g.position, p).setY(0).normalize().cross(Y).negate(); } }
   for (const f of SWT.fences) if (f.mesh.visible && f.mesh.position.distanceTo(p) < 4.5 * k) { f.mesh.visible = false; for (let i = 0; i < 6; i++) spawnDebris(f.mesh.position.clone().add(new V3(R2() * 2, .6, R2() * 2)), new V3().subVectors(f.mesh.position, p).setY(0).setLength(6 + Math.random() * 6).add(new V3(0, 3 + Math.random() * 4, 0)), .35, 0x7a5a38); }
@@ -876,7 +885,10 @@ function startSwat(n = 1) {
   OP.stock = 6 + n; OP.link = 'radio'; OP.yaw = -Math.PI / 2;
   player.pos.set(C.x + cx - 6, 0, C.z - 2); look.yaw = -Math.PI / 2; look.pitch = .05; sub = 'foot'; truck.g.visible = false; plane.visible = false;
   if (!IC.mesh) { buildInterceptor(icProto); IC.mesh = icProto; scene.add(icProto); }
-  banner(`Спецоперация ${n}`, `${nT} вооружённых террористов в ${nh} домах · ударных БПЛА: ${OP.stock}`);
+  // катапульта крылатого ударного БПЛА — позади оцепления
+  RS.g.clear(); RS.g.position.set(C.x + cx - 62, 0, C.z + 6); RS.yaw = -Math.PI / 2; RS.g.rotation.y = RS.yaw; RS.g.visible = true; RS.g.updateMatrixWorld(true); RS.start = RS.g.localToWorld(buildLaunchSite(RS.g).clone());
+  if (!RD.mesh) { RD.mesh = new THREE.Group(); buildRaider(RD.mesh); scene.add(RD.mesh); } RD.stock = 1; RD.on = false; RD.dead = 0; RD.stab = true; placeRaiderOnRail();
+  banner(`Спецоперация ${n}`, `${nT} вооружённых террористов в ${nh} домах · FPV: ${OP.stock} · крылатый БПЛА: 1`);
 }
 const swAlive = () => SWT.terr.filter(T => T.alive).length;
 function swatTick(dt) {
@@ -889,7 +901,7 @@ function swatTick(dt) {
     if (c.boomT > 0 && (c.boomT -= dt) <= 0) explosion(c.mesh.position.clone().setY(1), .6); }
   for (const tr of SWT.trees) if (tr.fall > 0 && tr.fall < 1) { tr.fall = Math.min(1, tr.fall + dt * (.6 + tr.fall * 2.5)); tr.g.quaternion.setFromAxisAngle(tr.axis, tr.fall * 1.45); }
   // террористы: прячутся, выглядывают в окна, стреляют очередями по дрону, иногда по оцеплению
-  const drone = IC.on && IC.dead <= 0 ? IC.pos : null;
+  const drone = IC.on && IC.dead <= 0 ? IC.pos : RD.on && RD.dead <= 0 ? RD.pos : null, droneV = IC.on ? IC.vel : RD.vel;
   for (const T of SWT.terr) {
     if (!T.alive) { if (T.fallT < 1) { T.fallT = Math.min(1, T.fallT + dt * 2.5); T.mesh.rotation.set(-T.fallT * Math.PI / 2, T.fallDir, 0, 'YXZ'); T.mesh.position.y = Math.max(T.mesh.position.y - dt * 1.2, T.peek.y); } continue; }
     if (T.h.collapsed) continue;
@@ -909,13 +921,14 @@ function swatTick(dt) {
     shoot(o, target.clone().add(new V3(R2() * miss, R2() * miss, R2() * miss)).sub(o).normalize(), null, ALLY_AK);
     if (Math.random() < .5) sfx.distGun(o, false);
     if (victim && Math.random() < .007) { victim.alive = false; victim.fallT = 0; flashWarn('Штурмовик ранен'); }
-    if (target === drone) { const pHit = clamp(.035 * 40 / Math.max(15, to.length()), .004, .05) * (IC.vel.length() > 22 ? .35 : 1);
+    if (target === drone && RD.on && !IC.on) { if (Math.random() < clamp(.025 * 40 / Math.max(15, to.length()), .003, .035) * (RD.vel.length() > 30 ? .4 : 1)) { RD.hp = (RD.hp ?? 2) - 1; flashWarn(RD.hp > 0 ? 'Попадание по крылу!' : 'Крыло сбито', RD.hp > 0); if (RD.hp <= 0) { explosion(RD.pos.clone(), .6); RD.mesh.visible = false; rdEnd('Крылатый БПЛА сбит'); } } }
+    else if (target === drone) { const pHit = clamp(.035 * 40 / Math.max(15, to.length()), .004, .05) * (droneV.length() > 22 ? .35 : 1);
       if (Math.random() < pHit) { IC.hp = (IC.hp ?? 3) - 1; IC.sig = Math.min(IC.sig, .25); flashWarn(IC.hp > 0 ? `Попадание по дрону! Прочность ${IC.hp}/3` : 'Дрон сбит', IC.hp > 0); if (IC.hp <= 0) { explosion(IC.pos.clone(), .4); endFlight('Дрон сбит из стрелкового оружия'); } } }
   }
   policeTick(dt);
   if (!SWT.done && SWT.terr.length && swAlive() === 0) { SWT.done = true; SWT.nextT = 7; score += 1000 * SWT.mission; banner('Спецоперация выполнена', `Все террористы обезврежены · +${1000 * SWT.mission}`); hud(); }
-  if (SWT.done && (SWT.nextT -= dt) <= 0 && !IC.on) startSwat(SWT.mission + 1);
-  if (!SWT.done && OP.stock <= 0 && !IC.on && swAlive() > 0) gameOver('Ударные БПЛА закончились');
+  if (SWT.done && (SWT.nextT -= dt) <= 0 && !IC.on && !RD.on) startSwat(SWT.mission + 1);
+  if (!SWT.done && OP.stock <= 0 && !IC.on && RD.stock <= 0 && !RD.on && swAlive() > 0) gameOver('Ударные БПЛА закончились');
 }
 
 // ---------- союзники: два МОГа с ДШК и бойцы с автоматами на крыше ----------
@@ -1245,6 +1258,7 @@ $('#bExit').addEventListener('click', toggleExit);
 $('#bReload').addEventListener('click', () => reload());
 $('#bMsl').addEventListener('click', toggleIgla);
 $('#bAssault').addEventListener('click', sendAssault);
+$('#bWing').addEventListener('click', () => { if (mode === 'swat' && sub === 'foot' && state === 'play') launchRaid(); });
 $('#bView').addEventListener('click', () => { view = view === 'fp' ? 'tp' : 'fp'; sfx.click(); });
 $('#bPause').addEventListener('click', pause);
 $('#bSound').addEventListener('click', () => { audio.muted = !audio.muted; $('#bSound').classList.toggle('muted', audio.muted); $('#bSound').setAttribute('aria-label', audio.muted ? 'Звук выключен' : 'Звук'); audio.applyMute(); });
@@ -1268,7 +1282,7 @@ function layout() {   // позиции задаёт CSS по раскладке
 }
 function setupControls0() {
   const pl = mode === 'plane', fp = (mode === 'op' || mode === 'swat') && sub === 'fpv';
-  if (mode === 'raid') { raidControls(); return; }
+  if (mode === 'raid' || sub === 'raid') { raidControls(); return; }
   if (mode === 'op' || mode === 'swat') {
     $('#look').hidden = fp; $('#thr').hidden = true; $('#pbtns').hidden = true; $('#joyR').hidden = !fp; $('#joyL').hidden = false;
     $('#joyL').style.left = ''; $('#joyLab').textContent = fp ? 'Газ ↕ · рыскание ↔' : 'Ходьба'; if (joyL.hold !== fp) holdThrottle(fp);
@@ -1290,7 +1304,8 @@ function setupControls0() {
 }
 function subButtons() {
   if (mode !== 'swat') $('#bAssault').hidden = true;
-  if (mode === 'raid') {
+  if (mode !== 'swat' || sub !== 'foot') $('#bWing').hidden = true;
+  if (mode === 'raid' || sub === 'raid') {
     const fl = sub === 'raid';
     $('#bExit').textContent = fl ? 'Вернуться' : `Пуск · ${RD.stock}`; $('#bExit').classList.toggle('on', !fl && RD.stock > 0);
     $('#bMsl').hidden = !fl; $('#bMsl').textContent = RD.stab ? 'СТАБ' : 'РУЧН'; $('#bReload').hidden = fl; fireBtn.textContent = fl ? 'ПОДРЫВ' : 'ОГОНЬ';
@@ -1302,6 +1317,7 @@ function subButtons() {
     $('#bMsl').textContent = fp ? (IC.acro ? 'АКРО' : 'СТАБ') : (OP.link === 'fiber' ? 'Оптоволокно' : 'Радио');
     $('#bMsl').classList.toggle('on', false); $('#bReload').hidden = fp; fireBtn.textContent = fp ? 'ПОДРЫВ' : 'ОГОНЬ';
     $('#wName').textContent = fp ? `${mode === 'swat' ? 'Ударный FPV' : 'Перехватчик'} · ${IC.link === 'fiber' ? 'оптоволокно' : 'радио 5,8 ГГц'}` : WEAP.ak.name;
+    if (mode === 'swat') { $('#bMsl').hidden = true; const bw = $('#bWing'); bw.hidden = fp; bw.textContent = `Крыло · ${RD.stock}`; bw.classList.toggle('on', RD.stock > 0); }
     const asl = $('#bAssault'); asl.hidden = mode !== 'swat' || fp; if (!asl.hidden) { const w = SWT.squads.filter(q => q.state === 'wait' && q.members.some(m => m.alive)).length; asl.textContent = `Штурм · ${w}`; asl.classList.toggle('on', w > 0); }
     return;
   }
@@ -1320,7 +1336,7 @@ function subButtons() {
 }
 function toggleIgla() {
   if (mode === 'plane') { launchMissile(); return; }
-  if (mode === 'raid') { if (sub === 'raid') { RD.stab = !RD.stab; sfx.click(); subButtons(); } return; }
+  if (mode === 'raid' || sub === 'raid') { if (sub === 'raid') { RD.stab = !RD.stab; sfx.click(); subButtons(); } return; }
   if (mode === 'op' || mode === 'swat') { if (sub === 'fpv') { IC.acro = !IC.acro; sfx.click(); } else { OP.link = OP.link === 'fiber' ? 'radio' : 'fiber'; sfx.click(); } subButtons(); return; }
   if (state !== 'play') return;
   if (W.weapon !== 'msl' && UP.msl <= 0) { flashWarn('Ракет нет', true); return; }
@@ -1328,7 +1344,7 @@ function toggleIgla() {
   if (W.weapon === 'msl') flashWarn('ПЗРК: держите цель в рамке до захвата', true);
 }
 function toggleExit() {
-  if (mode === 'raid' && state === 'play') { sub === 'raid' ? rdEnd('Полёт прерван', true) : launchRaid(); return; }
+  if ((mode === 'raid' || sub === 'raid') && state === 'play') { sub === 'raid' ? rdEnd('Полёт прерван', true) : launchRaid(); return; }
   if ((mode === 'op' || mode === 'swat') && state === 'play') { sub === 'fpv' ? endFlight('Полёт прерван', true) : launchIC(); return; }
   if (mode !== 'mog' || state !== 'play') return;
   if (sub === 'truck') {
@@ -1367,7 +1383,7 @@ const _camF = new V3();
 function weaponTick(dt) {
   if (W.iglaT > 0) { W.iglaT -= dt; if (W.iglaT <= 0 && W.weapon === 'msl') flashWarn('Новая труба готова', true); }
   if (W.weapon === 'msl' && UP.msl <= 0 && W.iglaT <= 0 && !missiles.length) { W.weapon = 'gun'; subButtons(); }
-  W.cool -= dt; W.recoil = Math.max(0, W.recoil - dt * 8); W.kick *= Math.max(0, 1 - dt * 9); W.kickY *= Math.max(0, 1 - dt * 9);
+  W.cool = Math.max(W.cool - dt, -1 / 30); W.recoil = Math.max(0, W.recoil - dt * 8); W.kick *= Math.max(0, 1 - dt * 9); W.kickY *= Math.max(0, 1 - dt * 9);
   if (W.reloadT > 0) { W.reloadT -= dt; if (W.reloadT <= 0) W.ammo = UP.mag; }
   muzzleFlash.visible = false;
   if (!W.firing || state !== 'play') return;
@@ -1603,7 +1619,7 @@ const audio = { ctx: null, master: null, out: null, verbIn: null, echoIn: null, 
         else { const sp = d.vel.length(), f = v.f0 * dop * (1 + sp / 45); for (const [o, k] of v.os) o.frequency.setTargetAtTime(f * k * (1 + (Math.random() - .5) * .004), t, .08); v.g.gain.setTargetAtTime(.55, t, .2); }
       });
     }
-    if (this.icV && mode === 'raid') { const v = this.icV, on = state === 'play' && RD.on && RD.dead <= 0;
+    if (this.icV && (mode === 'raid' || sub === 'raid')) { const v = this.icV, on = state === 'play' && RD.on && RD.dead <= 0;
       if (on) { this.setPos(v.p, RD.pos); const f = 70 + RD.motor * 160; for (const [o, k] of v.os) o.frequency.setTargetAtTime(f * k, t, .05); v.g.gain.setTargetAtTime(.7, t, .08); v.air.frequency.setTargetAtTime(this.airCut(RD.pos.distanceTo(me)), t, .1); } else v.g.gain.setTargetAtTime(0, t, .1);
       this.hiss.gain.setTargetAtTime(0, t, .1); } else
     if (this.icV) { const v = this.icV, on = state === 'play' && (mode === 'op' || mode === 'swat') && IC.on;
