@@ -1,8 +1,8 @@
 // Игра работает без интернета после первого запуска.
-const CACHE = 'pvo-v3';
+const CACHE = 'pvo-v4';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png',
   './lib/three.module.js', './lib/three.core.js',
-  './game.js', './world.js', './plane.js', './lib/addons/objects/Sky.js', './lib/addons/utils/BufferGeometryUtils.js'];
+  './game.js', './world.js', './plane.js', './models.js', './lib/addons/postprocessing/EffectComposer.js', './lib/addons/postprocessing/RenderPass.js', './lib/addons/postprocessing/UnrealBloomPass.js', './lib/addons/postprocessing/OutputPass.js', './lib/addons/postprocessing/ShaderPass.js', './lib/addons/postprocessing/Pass.js', './lib/addons/postprocessing/MaskPass.js', './lib/addons/shaders/CopyShader.js', './lib/addons/shaders/LuminosityHighPassShader.js', './lib/addons/shaders/OutputShader.js', './lib/addons/objects/Sky.js', './lib/addons/utils/BufferGeometryUtils.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -24,7 +24,7 @@ const cv = $('#cv');
 const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .58;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, 1, .05, 70000);
@@ -46,7 +46,7 @@ const hemi = new THREE.HemisphereLight(0xd4e6ff, 0x6a5e48, 1.25); scene.add(hemi
 const sun = new THREE.DirectionalLight(0xfff0dc, 3.4);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -450, right: 450, top: 450, bottom: -450, near: 10, far: 7000 });
-sun.shadow.bias = -.0003; sun.shadow.normalBias = 1.5;
+sun.shadow.bias = -.0003; sun.shadow.normalBias = 1.5; sun.shadow.radius = 2.5;
 scene.add(sun, sun.target);
 export const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(128, 128, (x, w) => { const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,250,235,1)'); g.addColorStop(.12, 'rgba(255,238,200,.85)'); g.addColorStop(.35, 'rgba(255,214,150,.22)'); g.addColorStop(1, 'rgba(255,200,140,0)'); x.fillStyle = g; x.fillRect(0, 0, w, w); }), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false }));
 sunGlow.scale.setScalar(5200); sunGlow.renderOrder = -1; scene.add(sunGlow);

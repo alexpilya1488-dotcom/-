@@ -1,0 +1,329 @@
+// Детальные модели: пикап МОГ, ДШК, АК-74, ПЗРК «Игла», ракета 9М39, «Герань-2», реактивная «Герань-3», FPV-дрон.
+// Размеры в метрах, вперёд — по −Z.
+import { THREE, canvasTex } from './world.js';
+
+const V2 = THREE.Vector2;
+const std = (color, roughness = .6, metalness = .1, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+// точки профиля должны идти по возрастанию y, иначе грани смотрят внутрь
+const lathe = (pts, seg = 20) => new THREE.LatheGeometry((pts[0][1] > pts[pts.length - 1][1] ? [...pts].reverse() : pts).map(([r, y]) => new V2(r, y)), seg);
+// lathe строится вдоль +Y, переворачиваем так, чтобы +Y профиля смотрел вперёд (−Z)
+const latheZ = (pts, seg = 20) => lathe(pts, seg).rotateX(-Math.PI / 2);
+function mk(parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, shadow = true) {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
+  if (shadow) { m.castShadow = true; m.receiveShadow = true; } parent.add(m); return m;
+}
+function shape(pts) { const s = new THREE.Shape(); pts.forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y)); return s; }
+
+// ---------- текстуры ----------
+const grime = canvasTex(256, 256, (x, w, h) => {   // потёртая краска: пятна, царапины, грязь снизу
+  x.fillStyle = '#c8c8c8'; x.fillRect(0, 0, w, h);
+  for (let i = 0; i < 900; i++) { const v = 150 + Math.random() * 90 | 0; x.fillStyle = `rgba(${v},${v},${v},${Math.random() * .35})`; const r = 1 + Math.random() * 7; x.beginPath(); x.arc(Math.random() * w, Math.random() * h, r, 0, 7); x.fill(); }
+  for (let i = 0; i < 60; i++) { x.strokeStyle = `rgba(255,255,255,${.15 + Math.random() * .25})`; x.lineWidth = .7; x.beginPath(); const px = Math.random() * w, py = Math.random() * h; x.moveTo(px, py); x.lineTo(px + (Math.random() - .5) * 30, py + (Math.random() - .5) * 8); x.stroke(); }
+  const g = x.createLinearGradient(0, h * .6, 0, h); g.addColorStop(0, 'rgba(110,90,60,0)'); g.addColorStop(1, 'rgba(110,90,60,.55)'); x.fillStyle = g; x.fillRect(0, 0, w, h);
+});
+grime.wrapS = grime.wrapT = THREE.RepeatWrapping;
+const camoTex = canvasTex(512, 512, (x, w, h) => {   // заводская олива с пятнами камуфляжа
+  x.fillStyle = '#6b6f4c'; x.fillRect(0, 0, w, h);
+  const blob = (c, n, s) => { x.fillStyle = c; for (let i = 0; i < n; i++) { const cx = Math.random() * w, cy = Math.random() * h; x.beginPath(); for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2, r = s * (.5 + Math.random() * .7); x.lineTo(cx + Math.cos(a) * r * 1.6, cy + Math.sin(a) * r); } x.fill(); } };
+  blob('#4f533a', 22, 46); blob('#7e7454', 14, 34); blob('#33352a', 12, 22);
+  for (let i = 0; i < 5000; i++) { x.fillStyle = `rgba(0,0,0,${Math.random() * .08})`; x.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+  for (let i = 0; i < 2500; i++) { x.fillStyle = `rgba(150,130,95,${Math.random() * .12})`; x.fillRect(Math.random() * w, h * .55 + Math.random() * h * .45, 3, 2); }
+});
+camoTex.wrapS = camoTex.wrapT = THREE.RepeatWrapping;
+const treadTex = canvasTex(64, 256, (x, w, h) => {   // протектор шины
+  x.fillStyle = '#1b1b1b'; x.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 16) { x.fillStyle = '#0a0a0a'; x.fillRect(0, y, w * .42, 6); x.fillRect(w * .58, y + 8, w * .42, 6); x.fillRect(w * .46, y, 4, 16); }
+});
+treadTex.wrapS = treadTex.wrapT = THREE.RepeatWrapping;
+
+// ---------- пикап МОГ ----------
+export function buildPickup(truck) {
+  const g = truck.g;
+  const paint = std(0xffffff, .72, .25, { map: camoTex });
+  paint.map.repeat.set(.35, .35);
+  const plastic = std(0x1e1f20, .85, 0), steel = std(0x2c2e30, .55, .6, { envMapIntensity: .4 }), chrome = std(0xbfc4c8, .25, .9);
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0x0f161d, metalness: .2, roughness: .05, clearcoat: 1, envMapIntensity: 1.2 });
+  const glassSide = glass.clone(); glassSide.side = THREE.DoubleSide;
+  const rubber = std(0x161616, .92, 0), rim = std(0x3c3f38, .45, .7);
+  const lamp = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2d0, emissiveIntensity: .6, roughness: .1 });
+  const tail = new THREE.MeshStandardMaterial({ color: 0x5a0a08, emissive: 0x700a06, emissiveIntensity: .5, roughness: .2 });
+  const W = 1.84;
+  // кабина + капот: боковой профиль (z, y) с арками колёс
+  const cab = new THREE.Shape();
+  cab.moveTo(.62, .5); cab.lineTo(-1.1, .5); cab.absarc(-1.65, .44, .55, 0, Math.PI, false); cab.lineTo(-2.6, .5);
+  cab.lineTo(-2.68, .64); cab.lineTo(-2.66, .98); cab.quadraticCurveTo(-2.62, 1.08, -2.45, 1.1); cab.lineTo(-1.32, 1.2);
+  cab.lineTo(-.6, 1.8); cab.quadraticCurveTo(-.5, 1.86, -.35, 1.86); cab.lineTo(.48, 1.85); cab.quadraticCurveTo(.6, 1.84, .62, 1.72); cab.lineTo(.62, .5);
+  const cabGeo = new THREE.ExtrudeGeometry(cab, { depth: W - .1, bevelEnabled: true, bevelThickness: .05, bevelSize: .05, bevelSegments: 3, curveSegments: 16 }).rotateY(-Math.PI / 2).translate((W - .1) / 2, 0, 0);
+  mk(g, cabGeo, paint);
+  // кузов: два борта с арками, пол, передняя стенка, задний борт
+  const bed = new THREE.Shape();
+  bed.moveTo(2.66, .5); bed.lineTo(2.18, .5); bed.absarc(1.62, .44, .55, 0, Math.PI, false); bed.lineTo(.7, .5); bed.lineTo(.7, 1.26); bed.lineTo(2.66, 1.26); bed.lineTo(2.66, .5);
+  for (const s of [-1, 1]) {
+    const bg = new THREE.ExtrudeGeometry(bed, { depth: .07, bevelEnabled: true, bevelThickness: .02, bevelSize: .02, bevelSegments: 2, curveSegments: 14 }).rotateY(-Math.PI / 2);
+    mk(g, bg, paint, s > 0 ? W / 2 : -W / 2 + .07, 0, 0);
+    mk(g, new THREE.BoxGeometry(.1, .05, 1.98), steel, s * (W / 2 - .03), 1.29, 1.68);   // верх борта
+  }
+  mk(g, new THREE.BoxGeometry(W - .1, .06, 1.96), std(0x2a2b26, .9, .2), 0, .74, 1.68);   // пол кузова
+  mk(g, new THREE.BoxGeometry(W - .06, .62, .06), paint, 0, .98, 2.63);   // задний борт
+  mk(g, new THREE.BoxGeometry(.5, .05, .04), plastic, 0, 1.12, 2.67);
+  // рама и подвеска снизу
+  mk(g, new THREE.BoxGeometry(1.1, .18, 5.0), std(0x141414, .9, .3), 0, .42, 0);
+  for (const z of [-1.65, 1.62]) mk(g, new THREE.CylinderGeometry(.07, .07, 1.7, 10).rotateZ(Math.PI / 2), steel, 0, .44, z);
+  // стёкла
+  mk(g, new THREE.BoxGeometry(1.6, .015, .92), glass, 0, 1.52, -.96, -.71, 0, 0, false).position.add(new THREE.Vector3(0, .02, -.02));
+  mk(g, new THREE.BoxGeometry(1.5, .44, .015), glass, 0, 1.5, .66, 0, 0, 0, false);
+  for (const s of [-1, 1]) {
+    const sw = new THREE.Shape(); sw.moveTo(-1.2, 1.25); sw.lineTo(-.6, 1.76); sw.lineTo(.45, 1.76); sw.lineTo(.5, 1.27); sw.lineTo(-1.2, 1.25);
+    mk(g, new THREE.ShapeGeometry(sw).rotateY(-Math.PI / 2), glassSide, s * (W / 2 + .006), 0, 0, 0, 0, 0, false);
+    mk(g, new THREE.BoxGeometry(.03, .52, .05), plastic, s * (W / 2 + .01), 1.5, -.12, -.05);   // стойка между дверей
+    mk(g, new THREE.BoxGeometry(.04, .035, .16), chrome, s * (W / 2 + .03), 1.14, -.55); mk(g, new THREE.BoxGeometry(.04, .035, .16), chrome, s * (W / 2 + .03), 1.14, .25);
+    // зеркала
+    mk(g, new THREE.BoxGeometry(.24, .04, .06), plastic, s * (W / 2 + .12), 1.32, -1.15);
+    mk(g, new THREE.BoxGeometry(.08, .17, .24), plastic, s * (W / 2 + .26), 1.36, -1.15, 0, s * .2);
+    // расширители арок
+    for (const z of [-1.65, 1.62]) { const fl = new THREE.Mesh(new THREE.TorusGeometry(.58, .045, 6, 16, Math.PI), plastic); fl.position.set(s * (W / 2 + .02), .44, z); fl.rotation.y = Math.PI / 2; fl.castShadow = true; g.add(fl); }
+    // подножка
+    mk(g, new THREE.BoxGeometry(.18, .04, 1.6), steel, s * (W / 2 + .05), .4, -.25);
+    // фары и фонари
+    mk(g, new THREE.BoxGeometry(.4, .14, .04), lamp, s * .62, .94, -2.67, 0, 0, 0, false);
+    mk(g, new THREE.BoxGeometry(.08, .3, .05), tail, s * (W / 2 - .05), 1.0, 2.66, 0, 0, 0, false);
+  }
+  // решётка, бампер, номер, кенгурятник
+  mk(g, new THREE.BoxGeometry(.78, .26, .05), plastic, 0, .9, -2.68);
+  for (let i = 0; i < 4; i++) mk(g, new THREE.BoxGeometry(.74, .02, .02), chrome, 0, .8 + i * .065, -2.71, 0, 0, 0, false);
+  mk(g, new THREE.BoxGeometry(1.92, .24, .18), steel, 0, .6, -2.74);
+  mk(g, new THREE.BoxGeometry(.52, .11, .01), std(0xeeeeee, .4), 0, .6, -2.835, 0, 0, 0, false);
+  mk(g, new THREE.BoxGeometry(1.9, .2, .14), steel, 0, .58, 2.72);
+  for (const s of [-1, 1]) { mk(g, new THREE.CylinderGeometry(.03, .03, .6, 8), steel, s * .5, .92, -2.86); }
+  mk(g, new THREE.CylinderGeometry(.03, .03, 1.04, 8).rotateZ(Math.PI / 2), steel, 0, 1.2, -2.86);
+  // дуга безопасности и антенна
+  const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(-.86, 1.26, .78), new THREE.Vector3(-.82, 2.02, .78), new THREE.Vector3(-.5, 2.12, .78), new THREE.Vector3(.5, 2.12, .78), new THREE.Vector3(.82, 2.02, .78), new THREE.Vector3(.86, 1.26, .78)]), 24, .035, 8, false);
+  mk(g, tube, steel);
+  mk(g, new THREE.CylinderGeometry(.006, .01, 1.6, 4), plastic, .75, 2.9, .78);
+  // груз в кузове: ящики с лентами, канистры
+  const box = std(0x48502f, .75, .2), can = std(0x2f4a2a, .5, .4);
+  mk(g, new THREE.BoxGeometry(.32, .2, .16), box, -.62, .87, 1.0); mk(g, new THREE.BoxGeometry(.32, .2, .16), box, -.62, .87, 1.2); mk(g, new THREE.BoxGeometry(.32, .2, .16), box, -.62, 1.07, 1.1);
+  mk(g, new THREE.BoxGeometry(.18, .46, .34), can, .7, 1.0, 2.35); mk(g, new THREE.BoxGeometry(.18, .46, .34), can, .7, 1.0, 1.98);
+  mk(g, new THREE.BoxGeometry(.5, .26, .8), std(0x5a5240, .95, 0), -.45, .9, 2.2);   // мешок/брезент
+  // колёса: внешняя группа — поворот, внутренняя — вращение
+  const tire = lathe([[.26, -.135], [.36, -.15], [.415, -.12], [.43, -.06], [.43, .06], [.415, .12], [.36, .15], [.26, .135]], 28).rotateZ(Math.PI / 2);
+  const tireMat = std(0xffffff, .9, 0, { map: treadTex }); tireMat.map.repeat.set(1, 3);
+  for (const [x, z] of [[-.88, -1.65], [.88, -1.65], [-.88, 1.62], [.88, 1.62]]) {
+    const steer = new THREE.Group(); steer.position.set(x, .44, z); g.add(steer);
+    const spin = new THREE.Group(); steer.add(spin);
+    mk(spin, tire, tireMat);
+    const side = Math.sign(x);
+    mk(spin, new THREE.CylinderGeometry(.27, .27, .2, 22).rotateZ(Math.PI / 2), rim);
+    mk(spin, new THREE.CylinderGeometry(.08, .1, .05, 12).rotateZ(Math.PI / 2), chrome, side * .11);
+    for (let i = 0; i < 6; i++) { const sp = mk(spin, new THREE.BoxGeometry(.03, .42, .07), rim, side * .1); sp.rotation.x = i * Math.PI / 3; }
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + .5; mk(spin, new THREE.CylinderGeometry(.016, .016, .03, 6).rotateZ(Math.PI / 2), chrome, side * .125, Math.sin(a) * .13, Math.cos(a) * .13, 0, 0, 0, false); }
+    truck.wheels.push({ steer, spin });
+  }
+  // турель ДШК на тумбе
+  const ped = std(0x2a2c2a, .6, .6);
+  mk(g, new THREE.CylinderGeometry(.09, .12, .78, 12), ped, 0, 1.15, 1.35);
+  for (let i = 0; i < 3; i++) { const a = i * Math.PI * 2 / 3; mk(g, new THREE.BoxGeometry(.05, .05, .55), ped, Math.sin(a) * .2, .88, 1.35 + Math.cos(a) * .2, .5 * Math.cos(a) * 0 + .9, a, 0); }
+  mk(g, new THREE.CylinderGeometry(.13, .13, .06, 16), ped, 0, 1.56, 1.35);
+  const yawG = new THREE.Group(); yawG.position.set(0, 1.85, 1.35); g.add(yawG); truck.gunYawG = yawG;
+  mk(yawG, new THREE.BoxGeometry(.32, .08, .22), ped, 0, -.25, 0);   // вертлюг
+  for (const s of [-1, 1]) mk(yawG, new THREE.BoxGeometry(.03, .26, .14), ped, s * .14, -.13, 0);
+  const pitchG = new THREE.Group(); yawG.add(pitchG); truck.gunPitchG = pitchG;
+  buildDShK(pitchG);
+  truck.muzzle.position.set(0, .02, -1.86); pitchG.add(truck.muzzle);
+  g.traverse(o => { if (o.isMesh && o.castShadow === false && o.material !== glass) o.castShadow = true; });
+}
+
+// ---------- ДШК 12,7 мм ----------
+export function buildDShK(p) {
+  const blued = std(0x1b1c1d, .48, .7, { envMapIntensity: .2 }), worn = std(0x34373a, .5, .7), wood = std(0x4a2d1a, .7, 0), green = std(0x4c5532, .7, .25);
+  // ствольная коробка
+  mk(p, new THREE.BoxGeometry(.14, .17, .66), blued, 0, 0, .02);
+  mk(p, new THREE.BoxGeometry(.15, .03, .6), worn, 0, .095, .02);   // крышка
+  mk(p, new THREE.BoxGeometry(.04, .05, .3), worn, -.08, .02, .08);   // рукоять перезарядки
+  mk(p, new THREE.CylinderGeometry(.025, .025, .06, 8).rotateZ(Math.PI / 2), worn, -.12, .02, .2);
+  // затыльник и рукоятки-«рога» с гашеткой
+  mk(p, new THREE.BoxGeometry(.2, .14, .05), blued, 0, -.01, .37);
+  for (const s of [-1, 1]) { mk(p, new THREE.CylinderGeometry(.022, .022, .16, 8), wood, s * .13, -.03, .43, -.4, 0, s * .15); mk(p, new THREE.BoxGeometry(.06, .03, .03), blued, s * .1, .02, .39); }
+  mk(p, new THREE.BoxGeometry(.1, .035, .02), worn, 0, -.02, .41, .3);   // гашетка
+  // ствол с рёбрами радиатора и дульным тормозом
+  mk(p, new THREE.CylinderGeometry(.032, .032, 1.34, 14).rotateX(Math.PI / 2), blued, 0, .02, -.98);
+  const fin = new THREE.CylinderGeometry(.05, .05, .012, 18).rotateX(Math.PI / 2);
+  for (let i = 0; i < 16; i++) mk(p, fin, blued, 0, .02, -.36 - i * .032);
+  mk(p, new THREE.CylinderGeometry(.034, .034, .5, 14).rotateX(Math.PI / 2), worn, 0, .02, -.6);
+  mk(p, new THREE.CylinderGeometry(.018, .018, .52, 8).rotateX(Math.PI / 2), blued, 0, -.045, -.62);   // газовая трубка
+  const brake = latheZ([[.03, -1.68], [.058, -1.68], [.058, -1.73], [.045, -1.735], [.045, -1.76], [.058, -1.765], [.058, -1.82], [.03, -1.82]].map(([r, y]) => [r, -y]), 18);
+  mk(p, brake, blued, 0, .02, 0);
+  // кольцевой зенитный прицел и мушка
+  const ring = mk(p, new THREE.TorusGeometry(.1, .005, 6, 32), worn, 0, .2, -.42);
+  mk(p, new THREE.TorusGeometry(.05, .004, 6, 24), worn, 0, .2, -.42);
+  for (const r of [0, Math.PI / 2]) mk(p, new THREE.BoxGeometry(.2, .004, .004), worn, 0, .2, -.42, 0, 0, r);
+  mk(p, new THREE.BoxGeometry(.012, .1, .012), worn, 0, .12, -.42); void ring;
+  mk(p, new THREE.BoxGeometry(.012, .06, .012), worn, 0, .09, .2);   // целик
+  mk(p, new THREE.BoxGeometry(.01, .04, .01), worn, 0, .07, -1.6);
+  // патронный короб с лентой
+  mk(p, new THREE.BoxGeometry(.13, .2, .3), green, -.17, -.06, .02);
+  mk(p, new THREE.BoxGeometry(.02, .02, .18), std(0x9a7a2a, .35, .9), -.1, .05, .02);
+  const belt = std(0xb08a35, .35, .85);
+  for (let i = 0; i < 5; i++) mk(p, new THREE.CylinderGeometry(.009, .009, .11, 6).rotateZ(Math.PI / 2), belt, -.11 + i * .0, .055 - i * .012, -.05 + i * .03, 0, 0, 0, false);
+  // крепление к вертлюгу
+  mk(p, new THREE.BoxGeometry(.06, .1, .12), blued, 0, -.12, .02);
+}
+
+// ---------- АК-74 ----------
+export function buildAK(ak) {
+  const steel = std(0x1a1a1a, .5, .55, { envMapIntensity: .15 }), plum = std(0x5a2618, .55, .05), blk = std(0x111213, .6, .3), wood = std(0x6a3518, .5, .02);
+  const add = (geo, mat, x, y, z, rx = 0) => mk(ak, geo, mat, x, y, z, rx, 0, 0, false);
+  add(new THREE.BoxGeometry(.05, .065, .3), steel, 0, 0, .01);
+  add(new THREE.BoxGeometry(.046, .025, .28), steel, 0, .044, .02);   // крышка ствольной коробки
+  add(new THREE.BoxGeometry(.012, .012, .1), steel, .028, .02, .06);   // рукоять затвора
+  add(new THREE.BoxGeometry(.008, .03, .12), steel, .027, -.012, .02);   // переводчик
+  add(new THREE.BoxGeometry(.056, .052, .2), plum, 0, -.008, -.25);   // цевьё
+  add(new THREE.BoxGeometry(.046, .03, .19), plum, 0, .042, -.24);   // накладка газовой трубки
+  add(new THREE.CylinderGeometry(.011, .011, .3, 10).rotateX(Math.PI / 2), steel, 0, .012, -.46);
+  add(new THREE.CylinderGeometry(.009, .009, .13, 8).rotateX(Math.PI / 2), steel, 0, .04, -.4);
+  add(new THREE.CylinderGeometry(.018, .018, .08, 12).rotateX(Math.PI / 2), steel, 0, .012, -.64);   // ДТК АК-74
+  add(new THREE.BoxGeometry(.039, .006, .03), blk, 0, .029, -.64);
+  add(new THREE.BoxGeometry(.03, .02, .02), steel, 0, .03, -.57); add(new THREE.BoxGeometry(.006, .03, .006), steel, 0, .052, -.57);   // мушка
+  add(new THREE.BoxGeometry(.04, .02, .06), steel, 0, .06, -.13);   // целик
+  // изогнутый магазин
+  const mag = new THREE.Shape(); mag.moveTo(-.028, 0); mag.lineTo(.03, 0); mag.quadraticCurveTo(.035, -.12, .1, -.2); mag.lineTo(.05, -.23); mag.quadraticCurveTo(-.02, -.14, -.028, 0);
+  const mg = new THREE.ExtrudeGeometry(mag, { depth: .03, bevelEnabled: true, bevelThickness: .004, bevelSize: .004, bevelSegments: 1 }).translate(0, 0, -.015).rotateY(Math.PI / 2);
+  add(mg, std(0x7a3214, .5, .05), 0, -.03, -.06);
+  add(new THREE.BoxGeometry(.04, .1, .045), blk, 0, -.08, .12, -.3);   // пистолетная рукоять
+  add(new THREE.BoxGeometry(.012, .005, .07), steel, 0, -.04, .05);   // скоба
+  // приклад
+  const st = new THREE.Shape(); st.moveTo(0, 0); st.lineTo(.27, -.04); st.lineTo(.27, -.13); st.lineTo(.2, -.12); st.quadraticCurveTo(.08, -.07, 0, -.045);
+  const sg = new THREE.ExtrudeGeometry(st, { depth: .042, bevelEnabled: true, bevelThickness: .006, bevelSize: .006, bevelSegments: 2 }).translate(0, 0, -.021).rotateY(-Math.PI / 2);
+  add(sg, wood, 0, .02, .16);
+  add(new THREE.BoxGeometry(.046, .09, .012), blk, 0, -.055, .43);
+  ak.scale.setScalar(.8);
+}
+
+// ---------- ПЗРК 9К38 «Игла» (вид от первого лица) ----------
+export function buildIgla(ig) {
+  const tubeTex = canvasTex(256, 512, (x, w, h) => {   // олива, потёртости, трафаретная маркировка
+    x.fillStyle = '#5b6440'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4000; i++) { x.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '200,200,170'},${Math.random() * .08})`; x.fillRect(Math.random() * w, Math.random() * h, 2, 3); }
+    x.save(); x.translate(w * .72, h * .55); x.rotate(-Math.PI / 2); x.fillStyle = 'rgba(235,232,215,.85)'; x.font = 'bold 22px monospace'; x.fillText('9П39  9М39', -90, 0); x.font = 'bold 14px monospace'; x.fillText('ПАРТИЯ 07-24  №1183', -90, 22); x.restore();
+    x.fillStyle = 'rgba(20,20,10,.5)'; x.fillRect(0, h * .3, w, 6); x.fillRect(0, h * .78, w, 6);
+  });
+  const tubeM = std(0x8c8c84, .78, .05, { map: tubeTex, envMapIntensity: .25 }), dark = std(0x1d211a, .7, .3), grip = std(0x2a2d24, .8, .1), metal = std(0x3a3d3a, .45, .7);
+  const lens = new THREE.MeshStandardMaterial({ color: 0x0a0f14, roughness: .05, metalness: .3 });
+  const lampOff = new THREE.MeshBasicMaterial({ color: 0x401a00 });
+  const OX = .11, OY = -.08;   // ось трубы правее и ниже глаза: прицел слева на кронштейнах
+  const T = new THREE.Group(); T.position.set(OX, OY, 0); ig.add(T); ig.userData.tube = T;
+  const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => mk(T, geo, mat, x, y, z, rx, ry, rz, false);
+  add(latheZ([[.044, -.55], [.05, -.52], [.05, -.42], [.037, -.38], [.037, 1.1], [.043, 1.14], [.043, 1.2], [.035, 1.21]], 22), tubeM, 0, 0, 0);
+  for (const z of [-.3, .1, .62]) add(new THREE.CylinderGeometry(.04, .04, .03, 22).rotateX(Math.PI / 2), dark, 0, 0, -z);   // бандажи
+  add(new THREE.CircleGeometry(.036, 22).rotateY(Math.PI), std(0xa9a595, .5, .1), 0, 0, -1.215);   // крышка-заглушка
+  // пусковой механизм с рукоятью
+  add(new THREE.BoxGeometry(.06, .08, .3), grip, 0, -.07, -.1);
+  add(new THREE.BoxGeometry(.045, .12, .055), grip, 0, -.15, .0, .3);
+  add(new THREE.BoxGeometry(.008, .03, .02), metal, 0, -.12, -.06);   // спуск
+  add(new THREE.TorusGeometry(.025, .004, 4, 12, Math.PI), metal, 0, -.11, -.04, 0, Math.PI / 2, Math.PI);
+  // наземный источник питания
+  add(new THREE.CylinderGeometry(.02, .02, .13, 12).rotateX(Math.PI / 2 - .5), dark, 0, -.1, -.33);
+  add(new THREE.CylinderGeometry(.022, .022, .02, 12).rotateX(Math.PI / 2 - .5), metal, 0, -.13, -.39);
+  // плечевой упор
+  add(new THREE.BoxGeometry(.06, .07, .12), std(0x161616, .95, 0), 0, -.05, .4);
+  // прицел: передняя рамка с лампой, задний визир
+  const arm = std(0x2c3320, .7, .2);
+  add(new THREE.BoxGeometry(.03, .022, .09), arm, -.03, .022, -.62);   // основание прицела на трубе
+  for (const z of [-.62, -.25]) { add(new THREE.BoxGeometry(OX - .04, .005, .008), arm, -OX / 2 - .02, -OY, z); add(new THREE.BoxGeometry(.005, -OY - .03, .008), arm, -.042, (-OY + .03) / 2, z); }
+  const F = new THREE.Group(); F.position.set(-OX, -OY, -.62); T.add(F);
+  for (const [w, h, x, y] of [[.05, .004, 0, .022], [.05, .004, 0, -.022], [.004, .048, .025, 0], [.004, .048, -.025, 0]]) mk(F, new THREE.BoxGeometry(w, h, .004), metal, x, y, 0, 0, 0, 0, false);
+  mk(F, new THREE.BoxGeometry(.004, .004, .004), metal, 0, 0, 0, 0, 0, 0, false);
+  mk(F, new THREE.BoxGeometry(.004, .05, .006), metal, .02, -.047, 0, 0, 0, 0, false);
+  const lamp = mk(F, new THREE.SphereGeometry(.006, 8, 6), lampOff, -.034, .018, .004, 0, 0, 0, false); ig.userData.lamp = lamp;
+  const R = new THREE.Group(); R.position.set(-OX, -OY, -.25); T.add(R);
+  mk(R, new THREE.TorusGeometry(.009, .0025, 6, 16), metal, 0, 0, 0, 0, 0, 0, false);
+  mk(R, new THREE.BoxGeometry(.004, .035, .006), metal, 0, -.026, 0, 0, 0, 0, false);
+  add(new THREE.CircleGeometry(.03, 16).rotateY(Math.PI), lens, 0, 0, -1.218); void lens;
+}
+export function iglaLamp(ig, mode) {   // 0 — выкл, 1 — мигает (захват идёт), 2 — горит (захват)
+  const l = ig.userData.lamp; if (!l) return;
+  const on = mode === 2 || (mode === 1 && (performance.now() / 160 | 0) % 2 === 0);
+  if (!l.userData.on) { l.userData.on = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .55, .1).multiplyScalar(3), toneMapped: false }); l.userData.off = l.material; }
+  l.material = on ? l.userData.on : l.userData.off;
+}
+
+// ---------- ракета 9М39 ----------
+export function buildMissile(g) {
+  const body = std(0x55603d, .55, .2), nose = std(0x3a3a36, .4, .3), metal = std(0x8a8d90, .35, .8);
+  mk(g, new THREE.CylinderGeometry(.036, .036, 1.4, 12).rotateX(Math.PI / 2), body, 0, 0, .05, 0, 0, 0, false);
+  mk(g, latheZ([[.036, .65], [.032, .74], [.022, .8], [.0, .84]], 12), nose, 0, 0, 0, 0, 0, 0, false);
+  mk(g, new THREE.CylinderGeometry(.003, .003, .12, 4).rotateX(Math.PI / 2), metal, 0, 0, -.88, 0, 0, 0, false);   // «тренога» — аэродинамическая игла
+  for (let i = 0; i < 2; i++) mk(g, new THREE.BoxGeometry(i ? .002 : .09, i ? .09 : .002, .05), body, 0, 0, -.55, 0, 0, 0, false);   // рули
+  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; mk(g, new THREE.BoxGeometry(.002, .085, .12), body, Math.sin(a) * .07, Math.cos(a) * .07, .66, 0, 0, -a, false); }
+  mk(g, new THREE.CylinderGeometry(.03, .026, .05, 12).rotateX(Math.PI / 2), metal, 0, 0, .77, 0, 0, 0, false);
+}
+
+// ---------- «Герань-2» ----------
+function geranBody(g, mat, dark, opts = {}) {
+  // фюзеляж: оживальный нос, цилиндр, сужение к мотору
+  mk(g, latheZ([[0, 1.72], [.09, 1.68], [.17, 1.55], [.22, 1.32], [.235, 1.0], [.24, .0], [.235, -.9], [.2, -1.35], [.14, -1.6], [.11, -1.7]], 22), mat);
+  // треугольное крыло с утолщённым профилем
+  const wing = shape([[0, -.55], [1.24, .95], [1.26, 1.22], [.5, 1.32], [-.5, 1.32], [-1.26, 1.22], [-1.24, .95]]);
+  const wg = new THREE.ExtrudeGeometry(wing, { depth: .03, bevelEnabled: true, bevelThickness: .025, bevelSize: .02, bevelSegments: 2 }).rotateX(Math.PI / 2).translate(0, .04, 0);
+  mk(g, wg, mat);
+  // законцовки: вертикальные кили вверх и вниз
+  for (const s of [-1, 1]) {
+    const fin = shape([[.95, 0], [1.4, 0], [1.42, .34], [1.18, .34]]);
+    const fg = new THREE.ExtrudeGeometry(fin, { depth: .025, bevelEnabled: false }).rotateY(-Math.PI / 2);
+    mk(g, fg, mat, s * 1.25 + .0125, .02, 0);
+    mk(g, fg, mat, s * 1.25 - .0125, .02, 0, 0, 0, Math.PI).scale.set(1, .55, 1);
+    mk(g, new THREE.BoxGeometry(.012, .012, .5), dark, s * 1.0, .06, 1.25);   // элероны
+  }
+  // носовые антенны спутниковой навигации и обтекатель
+  mk(g, new THREE.CylinderGeometry(.06, .06, .02, 12), dark, 0, .23, -.6);
+  for (const s of [-1, 1]) mk(g, new THREE.BoxGeometry(.01, .12, .03), dark, s * .08, .26, -.2);
+  if (!opts.jet) {
+    // двигатель MD550: оребрённые цилиндры, глушитель
+    mk(g, new THREE.CylinderGeometry(.12, .14, .2, 14).rotateX(Math.PI / 2), dark, 0, 0, 1.78);
+    for (let i = 0; i < 4; i++) mk(g, new THREE.CylinderGeometry(.16, .16, .01, 14).rotateX(Math.PI / 2), dark, 0, 0, 1.72 + i * .035);
+    mk(g, new THREE.CylinderGeometry(.03, .03, .26, 8).rotateZ(Math.PI / 2), std(0x5a4030, .6, .6), 0, -.13, 1.75);
+    const prop = new THREE.Group(); prop.position.z = 1.93; prop.name = 'prop'; g.add(prop);
+    const blade = new THREE.Shape(); blade.moveTo(-.035, 0); blade.lineTo(.04, 0); blade.lineTo(.03, .37); blade.quadraticCurveTo(0, .4, -.025, .37);
+    const bg = new THREE.ExtrudeGeometry(blade, { depth: .012, bevelEnabled: false });
+    for (let i = 0; i < 2; i++) { const b = mk(prop, bg, std(0x2a2318, .5, .1), 0, 0, 0, 0, .35, i * Math.PI); void b; }
+    mk(prop, new THREE.ConeGeometry(.05, .08, 10).rotateX(Math.PI / 2), dark, 0, 0, .04);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(.4, 24), new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: .16, depthWrite: false, side: THREE.DoubleSide })); prop.add(disc);
+  } else {
+    // реактивная «Герань-3»: турбореактивный двигатель над хвостом, без винта
+    const prop = new THREE.Group(); prop.name = 'prop'; g.add(prop);
+    mk(g, latheZ([[.0, .9], [.1, .86], [.14, .7], [.15, .2], [.14, -.4], [.12, -.52]], 18), std(0x6a6d70, .35, .8), 0, .3, 1.15);
+    mk(g, new THREE.BoxGeometry(.04, .2, .6), mat, 0, .18, 1.2);
+    const noz = new THREE.Mesh(new THREE.CircleGeometry(.1, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .45, .15).multiplyScalar(2.5), toneMapped: false })); noz.position.set(0, .3, 1.7); g.add(noz);
+  }
+}
+export function buildGeran(g) { const mat = std(0x2b2d30, .58, .2, { map: grime }); geranBody(g, mat, std(0x151617, .7, .3)); g.traverse(o => { if (o.isMesh) o.castShadow = true; }); }
+export function buildGeranJet(g) { const mat = std(0x3e4247, .45, .35, { map: grime }); geranBody(g, mat, std(0x151617, .7, .3), { jet: true }); g.scale.set(1.08, 1.08, 1.18); g.traverse(o => { if (o.isMesh) o.castShadow = true; }); }
+
+// ---------- FPV-дрон с выстрелом ПГ-7 ----------
+export function buildFpv(g) {
+  const carbon = std(0x161718, .45, .4), motor = std(0x2a2c2e, .35, .8), red = std(0x8a1a14, .5, .3), olive = std(0x4a5532, .6, .2), cam = std(0x0b0b0b, .4, .3);
+  // рама X
+  for (const a of [Math.PI / 4, -Math.PI / 4]) mk(g, new THREE.BoxGeometry(.03, .012, .5), carbon, 0, 0, 0, 0, a, 0);
+  mk(g, new THREE.BoxGeometry(.09, .008, .14), carbon, 0, .008, 0); mk(g, new THREE.BoxGeometry(.09, .008, .14), carbon, 0, .045, 0);
+  for (const [x, z] of [[.03, .05], [-.03, .05], [.03, -.05], [-.03, -.05]]) mk(g, new THREE.CylinderGeometry(.004, .004, .036, 4), motor, x, .026, z);
+  // АКБ сверху на ремне
+  mk(g, new THREE.BoxGeometry(.055, .035, .11), std(0x2b2f3a, .5, .2), 0, .07, .0);
+  mk(g, new THREE.BoxGeometry(.06, .038, .012), red, 0, .07, .01);
+  // курсовая камера под углом и антенны
+  mk(g, new THREE.BoxGeometry(.022, .022, .022), cam, 0, .028, -.07, .45);
+  mk(g, new THREE.CircleGeometry(.007, 10).rotateY(Math.PI), std(0x223344, .05, .5), 0, .033, -.082, .45);
+  for (const s of [-1, 1]) mk(g, new THREE.CylinderGeometry(.002, .002, .1, 4), carbon, s * .025, .07, .09, -.6, 0, s * .3);
+  // моторы с пропеллерами
+  for (const [x, z] of [[.178, .178], [-.178, .178], [.178, -.178], [-.178, -.178]]) {
+    mk(g, new THREE.CylinderGeometry(.022, .022, .024, 12), motor, x, .016, z);
+    mk(g, new THREE.CylinderGeometry(.006, .006, .02, 6), motor, x, .036, z);
+    const pr = new THREE.Mesh(new THREE.CircleGeometry(.09, 18).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x555555, transparent: true, opacity: .28, side: THREE.DoubleSide, depthWrite: false })); pr.position.set(x, .045, z); g.add(pr);
+  }
+  // ПГ-7 под рамой: головная часть, корпус, стабилизатор
+  mk(g, latheZ([[.0, .25], [.025, .22], [.04, .14], [.042, .07], [.03, .02], [.018, -.01], [.018, -.17], [.024, -.2]], 14), olive, 0, -.055, -.03);
+  mk(g, new THREE.CylinderGeometry(.005, .005, .05, 4).rotateX(Math.PI / 2), motor, 0, -.055, -.3);
+  mk(g, new THREE.BoxGeometry(.06, .02, .02), carbon, 0, -.022, -.02);
+  for (const s of [-1, 1]) mk(g, new THREE.BoxGeometry(.004, .04, .07), carbon, s * .03, -.03, .03);
+  g.scale.setScalar(1.25);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+}
