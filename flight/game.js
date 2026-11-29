@@ -1,4 +1,4 @@
-import { THREE, V3, clamp, D2R, store, tick, setLoad, rnd, renderer, scene, camera, canvasTex, sunDir, sky, sun, riverDist, RIVER_W, ROADS, AIR, RWY_DIR, RWY_LEN, RWY_YAW, rw, hitBuilding, buildWorld, getRunwayLights } from './world.js';
+import { THREE, V3, clamp, D2R, store, tick, setLoad, rnd, renderer, scene, camera, canvasTex, sunDir, sky, sun, riverDist, RIVER_W, ROADS, AIR, RWY_DIR, RWY_LEN, RWY_YAW, rw, hitBuilding, buildWorld, getRunwayLights, updateTreeShadows, sunGlow } from './world.js';
 import { plane, parts, buildPlane, drawInstruments, physics, AC, st, input, setCrashHandler } from './plane.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -377,6 +377,7 @@ function setupControls() {
   $('#joyL').hidden = pl; $('#look').hidden = pl; $('#thr').hidden = !pl; $('#pbtns').hidden = !pl; $('#joyR').hidden = !pl;
   $('#bExit').hidden = pl; $('#bAim').hidden = pl; fireBtn.classList.toggle('plane', pl);
   $('#rbtns').style.bottom = pl ? 'calc(env(safe-area-inset-bottom) + min(42vh,160px) + 116px)' : '';
+  $('#weap').style.bottom = pl ? 'calc(env(safe-area-inset-bottom) + min(42vh,160px) + 30px)' : ''; $('#weap').style.right = pl ? 'calc(env(safe-area-inset-right) + 104px)' : '';
   $('#rbtns').style.right = pl ? 'calc(env(safe-area-inset-right) + 18px)' : '';
   planeButtons(); subButtons();
 }
@@ -425,7 +426,7 @@ const _camF = new V3();
 function weaponTick(dt) {
   W.cool -= dt; W.recoil = Math.max(0, W.recoil - dt * 8);
   if (W.reloadT > 0) { W.reloadT -= dt; if (W.reloadT <= 0) W.ammo = WEAP.ak.mag; }
-  W.heat = Math.max(0, W.heat - dt * .28); if (W.over && W.heat < .35) W.over = false;
+  W.heat = Math.max(0, W.heat - dt * (sub === 'truck' ? .3 : .6)); if (W.over && W.heat < .3) W.over = false;
   muzzleFlash.visible = false;
   if (!W.firing || state !== 'play') return;
   if (mode === 'plane') {
@@ -442,7 +443,7 @@ function weaponTick(dt) {
     if (W.over) return; const w = WEAP.mg;
     while (W.cool <= 0) { W.cool += 1 / w.rate; const o = truck.muzzle.getWorldPosition(new V3());
       const aimPt = camera.position.clone().addScaledVector(_camF, 600), dir = aimPt.sub(o).normalize();
-      shoot(o, dir, null, w); W.heat += .034; W.recoil = 1; sfx.gun('mg'); if (W.heat >= 1) { W.over = true; flashWarn('Ствол перегрет', true); break; } }
+      shoot(o, dir, null, w); W.heat += .02; W.recoil = 1; sfx.gun('mg'); if (W.heat >= 1) { W.over = true; flashWarn('Ствол перегрет', true); break; } }
     muzzleFlash.position.copy(truck.muzzle.getWorldPosition(new V3())); muzzleFlash.scale.setScalar(.55); muzzleFlash.visible = Math.random() < .75;
   } else {
     if (W.reloadT > 0) return; const w = WEAP.ak;
@@ -499,68 +500,204 @@ function footTick(dt, kx, ky) {
   const mv = f.clone().multiplyScalar(-my).addScaledVector(r, mx); if (mv.lengthSq() > 1) mv.normalize();
   const np = player.pos.clone().addScaledVector(mv, sp * dt);
   if (!hitBuilding(new V3(np.x, 1, np.z)) && riverDist(np.x, np.z) > RIVER_W / 2 + 1 && np.distanceTo(truck.pos) > 2.2) player.pos.copy(np);
-  if (mv.lengthSq() > .01) player.bob += dt * 9;
+  if (mv.lengthSq() > .01) { player.bob += dt * 9; const sN = Math.floor(player.bob / Math.PI); if (sN !== player.lastStep) { player.lastStep = sN; sfx.step(); } }
 }
 
-// ---------- звук ----------
-const audio = { ctx: null, master: null, muted: store.get('pvo-mute', '0') === '1', noise: null, voices: [], eng: null,
+// ---------- звук: синтез с пространством, эхом и затуханием в воздухе ----------
+const audio = { ctx: null, master: null, out: null, verbIn: null, echoIn: null, muted: store.get('pvo-mute', '0') === '1', white: null, brown: null, voices: [], eng: null, waves: {},
   start() {
     if (this.ctx) { this.ctx.resume?.(); return; }
     try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
-    const c = this.ctx; this.master = c.createGain(); const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 6;
-    this.master.connect(comp); comp.connect(c.destination); this.applyMute();
-    const len = c.sampleRate * 2, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; this.noise = buf;
-    const mkVoice = (type, f0) => { const o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), lp = c.createBiquadFilter(), am = c.createGain(), lfo = c.createOscillator(), lg = c.createGain();
-      o.type = 'sawtooth'; o2.type = type === 'fpv' ? 'square' : 'sawtooth'; o.frequency.value = f0; o2.frequency.value = f0 * (type === 'fpv' ? 2.01 : 1.5);
-      lp.type = type === 'fpv' ? 'bandpass' : 'lowpass'; lp.frequency.value = type === 'fpv' ? 1400 : 700; lp.Q.value = type === 'fpv' ? .8 : 1;
-      lfo.frequency.value = type === 'fpv' ? 7 : 28; lg.gain.value = .5; am.gain.value = .5; lfo.connect(lg); lg.connect(am.gain);
-      o.connect(lp); o2.connect(lp); lp.connect(am); am.connect(g); g.gain.value = 0; g.connect(this.master); o.start(); o2.start(); lfo.start();
-      return { type, o, o2, g, f0, ratio: type === 'fpv' ? 2.01 : 1.5 }; };
-    for (let i = 0; i < 3; i++) this.voices.push(mkVoice('uav', 105 + i * 7)); for (let i = 0; i < 2; i++) this.voices.push(mkVoice('fpv', 330 + i * 30));
-    const eo = c.createOscillator(), eo2 = c.createOscillator(), eg = c.createGain(), el = c.createBiquadFilter(); eo.type = 'sawtooth'; eo2.type = 'square'; el.type = 'lowpass'; el.frequency.value = 400;
-    eo.connect(el); eo2.connect(el); el.connect(eg); eg.gain.value = 0; eg.connect(this.master); eo.start(); eo2.start(); this.eng = { eo, eo2, eg, el };
+    const c = this.ctx;
+    this.out = c.createGain(); const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; comp.knee.value = 10; comp.ratio.value = 5; comp.attack.value = .002; comp.release.value = .22;
+    this.out.connect(comp); comp.connect(c.destination);
+    this.master = c.createGain(); this.master.connect(this.out); this.applyMute();
+    // реверберация открытого пространства
+    const verb = c.createConvolver(); verb.buffer = this.makeIR(2.6); this.verbIn = c.createGain(); const vOut = c.createGain(); vOut.gain.value = .5;
+    this.verbIn.connect(verb); verb.connect(vOut); vOut.connect(this.master);
+    // эхо от стен домов
+    this.echoIn = c.createGain(); const dl = c.createDelay(1.5); dl.delayTime.value = .29; const fb = c.createGain(); fb.gain.value = .3; const elp = c.createBiquadFilter(); elp.type = 'lowpass'; elp.frequency.value = 1500; const eo = c.createGain(); eo.gain.value = .35;
+    const dl2 = c.createDelay(1.5); dl2.delayTime.value = .47; const eo2 = c.createGain(); eo2.gain.value = .2;
+    this.echoIn.connect(dl); dl.connect(elp); elp.connect(fb); fb.connect(dl); elp.connect(eo); eo.connect(this.master); this.echoIn.connect(dl2); dl2.connect(elp); dl2.connect(eo2); eo2.connect(verb);
+    // шумы
+    const mk = (sec, fn) => { const b = c.createBuffer(1, c.sampleRate * sec, c.sampleRate), d = b.getChannelData(0); fn(d); return b; };
+    this.white = mk(2, d => { for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; });
+    this.brown = mk(4, d => { let l = 0; for (let i = 0; i < d.length; i++) { l = (l + .02 * (Math.random() * 2 - 1)) / 1.02; d[i] = l * 3.5; } });
+    // формы волн моторов
+    const wave = (n, amp) => { const re = new Float32Array(n), im = new Float32Array(n); for (let k = 1; k < n; k++) im[k] = amp(k); return c.createPeriodicWave(re, im); };
+    this.waves.twoStroke = wave(40, k => (k % 2 ? 1 : .7) / Math.pow(k, .75));
+    this.waves.diesel = wave(32, k => (k <= 3 ? 1 : .55) / Math.pow(k, .9) * (k % 4 === 0 ? 1.6 : 1));
+    this.waves.radial = wave(28, k => 1 / Math.pow(k, 1.05) * (k % 3 === 0 ? 1.8 : 1));
+    this.waves.siren = wave(12, k => [0, 1, .45, .25, .12, .08, .05, .03, .02, .015, .01, .008][k] || 0);
+    // голоса БПЛА (двухтактный мотор) и FPV (четыре электромотора)
+    for (let i = 0; i < 3; i++) this.voices.push(this.uavVoice(108 + i * 6));
+    for (let i = 0; i < 2; i++) this.voices.push(this.fpvVoice(210 + i * 18));
+    this.engineInit(); this.ambience();
   },
-  applyMute() { if (this.master) this.master.gain.value = this.muted ? 0 : .8; store.set('pvo-mute', this.muted ? '1' : '0'); },
+  makeIR(sec) {
+    const c = this.ctx, n = c.sampleRate * sec, b = c.createBuffer(2, n, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = b.getChannelData(ch); let lp = 0;
+      for (let i = 0; i < n; i++) { const t = i / c.sampleRate, k = Math.min(1, t / 1.2); lp += (Math.random() * 2 - 1 - lp) * (.5 - k * .42); d[i] = lp * Math.exp(-t * 3.2 / sec) * .6; }
+      for (const [t, a] of [[.019, .5], [.037, .35], [.061, .3], [.089, .22], [.13, .16], [.19, .12]]) d[Math.floor((t + ch * .004) * c.sampleRate)] += a;
+    }
+    return b;
+  },
+  panner(refD = 12) { const p = this.ctx.createPanner(); p.panningModel = 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = refD; p.maxDistance = 30000; p.rolloffFactor = 1; p.connect(this.master); return p; },
+  setPos(p, v) { if (p.positionX) { p.positionX.value = v.x; p.positionY.value = v.y; p.positionZ.value = v.z; } else p.setPosition(v.x, v.y, v.z); },
+  src(buf, loop = false) { const s = this.ctx.createBufferSource(); s.buffer = buf; s.loop = loop; return s; },
+  uavVoice(f0) {
+    const c = this.ctx, o = c.createOscillator(), sub = c.createOscillator(), jit = this.src(this.white, true), jl = c.createBiquadFilter(), jg = c.createGain();
+    o.setPeriodicWave(this.waves.twoStroke); o.frequency.value = f0; sub.type = 'triangle'; sub.frequency.value = f0 / 2;
+    jl.type = 'lowpass'; jl.frequency.value = 25; jg.gain.value = f0 * .09; jit.connect(jl); jl.connect(jg); jg.connect(o.frequency);
+    const sh = c.createWaveShaper(); sh.curve = this.curve(2.2); const f1 = c.createBiquadFilter(), f2 = c.createBiquadFilter(), mix = c.createGain(), sg = c.createGain(); sg.gain.value = .35;
+    f1.type = 'bandpass'; f1.frequency.value = 420; f1.Q.value = .9; f2.type = 'bandpass'; f2.frequency.value = 1500; f2.Q.value = 1.6;
+    o.connect(sh); sh.connect(f1); sh.connect(f2); f1.connect(mix); f2.connect(mix); sub.connect(sg); sg.connect(mix);
+    const prop = this.src(this.brown, true), pf = c.createBiquadFilter(), pg = c.createGain(); pf.type = 'bandpass'; pf.frequency.value = 300; pf.Q.value = .5; pg.gain.value = .5; prop.connect(pf); pf.connect(pg); pg.connect(mix);
+    const air = c.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = 4000; const g = c.createGain(); g.gain.value = 0; const p = this.panner(25);
+    mix.connect(air); air.connect(g); g.connect(p);
+    o.start(); sub.start(); jit.start(0, Math.random()); prop.start(0, Math.random() * 3);
+    return { type: 'uav', o, sub, g, air, p, f0 };
+  },
+  fpvVoice(f0) {
+    const c = this.ctx, mix = c.createGain(), os = [];
+    for (const k of [1, 1.013, .987, 1.027]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f0 * k; const og = c.createGain(); og.gain.value = .25; o.connect(og); og.connect(mix); o.start(); os.push([o, k]); }
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 300; const bp = c.createBiquadFilter(); bp.type = 'peaking'; bp.frequency.value = 2200; bp.gain.value = 8;
+    const wash = this.src(this.white, true), wf = c.createBiquadFilter(), wg = c.createGain(); wf.type = 'bandpass'; wf.frequency.value = 3200; wf.Q.value = .7; wg.gain.value = .22; wash.connect(wf); wf.connect(wg); wg.connect(hp); wash.start(0, Math.random());
+    const air = c.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = 8000; const g = c.createGain(); g.gain.value = 0; const p = this.panner(8);
+    mix.connect(hp); hp.connect(bp); bp.connect(air); air.connect(g); g.connect(p);
+    return { type: 'fpv', os, g, air, p, f0 };
+  },
+  curve(k) { const n = 1024, a = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; a[i] = Math.tanh(x * k) / Math.tanh(k); } return a; },
+  engineInit() {
+    const c = this.ctx, o = c.createOscillator(), clat = this.src(this.white, true), cf = c.createBiquadFilter(), cg = c.createGain(), am = c.createGain(), mod = c.createOscillator(), modg = c.createGain();
+    o.setPeriodicWave(this.waves.diesel); cf.type = 'bandpass'; cf.frequency.value = 1800; cf.Q.value = 1.2; cg.gain.value = .0;
+    mod.type = 'square'; modg.gain.value = .5; mod.connect(modg); modg.connect(am.gain); am.gain.value = .5; clat.connect(cf); cf.connect(am); am.connect(cg);
+    const sh = c.createWaveShaper(); sh.curve = this.curve(1.6); const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500; lp.Q.value = .7;
+    const g = c.createGain(); g.gain.value = 0; const p = this.panner(6); o.connect(sh); sh.connect(lp); lp.connect(g); cg.connect(g); g.connect(p);
+    const road = this.src(this.brown, true), rf = c.createBiquadFilter(), rg = c.createGain(); rf.type = 'lowpass'; rf.frequency.value = 500; rg.gain.value = 0; road.connect(rf); rf.connect(rg); rg.connect(this.master);
+    const wind = this.src(this.white, true), wf = c.createBiquadFilter(), wg = c.createGain(); wf.type = 'bandpass'; wf.frequency.value = 900; wf.Q.value = .4; wg.gain.value = 0; wind.connect(wf); wf.connect(wg); wg.connect(this.master);
+    o.start(); clat.start(); mod.start(); road.start(); wind.start();
+    this.eng = { o, lp, g, p, cg, mod, rg, wg, wf, gear: 1 };
+  },
+  ambience() {
+    const c = this.ctx, city = this.src(this.brown, true), cf = c.createBiquadFilter(), cg = c.createGain(); cf.type = 'lowpass'; cf.frequency.value = 220; cg.gain.value = .05; city.connect(cf); cf.connect(cg); cg.connect(this.master); city.start();
+    const wind = this.src(this.white, true), wf = c.createBiquadFilter(), wg = c.createGain(), lfo = c.createOscillator(), lg = c.createGain(); wf.type = 'bandpass'; wf.frequency.value = 520; wf.Q.value = .6; wg.gain.value = .012;
+    lfo.frequency.value = .09; lg.gain.value = .01; lfo.connect(lg); lg.connect(wg.gain); wind.connect(wf); wf.connect(wg); wg.connect(this.master); wind.start(0, .7); lfo.start();
+    this.amb = { cg, wg };
+  },
+  applyMute() { if (this.master) this.master.gain.value = this.muted ? 0 : .9; store.set('pvo-mute', this.muted ? '1' : '0'); },
+  listener() {
+    const L = this.ctx.listener, p = camera.position, f = camera.getWorldDirection(new V3()), u = new V3(0, 1, 0).applyQuaternion(camera.quaternion);
+    if (L.positionX) { L.positionX.value = p.x; L.positionY.value = p.y; L.positionZ.value = p.z; L.forwardX.value = f.x; L.forwardY.value = f.y; L.forwardZ.value = f.z; L.upX.value = u.x; L.upY.value = u.y; L.upZ.value = u.z; }
+    else { L.setPosition(p.x, p.y, p.z); L.setOrientation(f.x, f.y, f.z, u.x, u.y, u.z); }
+  },
+  airCut: d => clamp(14000 * 120 / (d + 120), 250, 14000),
   tickVoices() {
-    if (!this.ctx) return; const t = this.ctx.currentTime, me = camera.position;
+    if (!this.ctx) return; const t = this.ctx.currentTime, me = camera.position; this.listener();
     for (const type of ['uav', 'fpv']) {
       const vs = this.voices.filter(v => v.type === type), ds = drones.filter(d => d.type === type && !d.dead && (type === 'fpv' || d.state === 'fly')).sort((a, b) => a.pos.distanceToSquared(me) - b.pos.distanceToSquared(me));
       vs.forEach((v, i) => {
-        const d = ds[i]; if (!d || state !== 'play') { v.g.gain.setTargetAtTime(0, t, .2); return; }
-        const dist = d.pos.distanceTo(me), rv = d.vel.dot(me.clone().sub(d.pos).normalize()), dop = clamp(340 / (340 - rv), .7, 1.4);
-        const f = v.f0 * dop * (type === 'fpv' ? 1 + clamp(d.vel.length() / 60, 0, .5) : 1);
-        v.o.frequency.setTargetAtTime(f, t, .1); v.o2.frequency.setTargetAtTime(f * v.ratio, t, .1);
-        v.g.gain.setTargetAtTime(clamp((type === 'fpv' ? 60 : 160) / (dist + 40), 0, type === 'fpv' ? .5 : .35), t, .15);
+        const d = ds[i]; if (!d || state !== 'play') { v.g.gain.setTargetAtTime(0, t, .25); return; }
+        const dist = d.pos.distanceTo(me), rv = d.vel.dot(me.clone().sub(d.pos).normalize()), dop = clamp(343 / (343 - rv), .75, 1.35);
+        this.setPos(v.p, d.pos); v.air.frequency.setTargetAtTime(this.airCut(dist), t, .2);
+        if (type === 'uav') { const f = v.f0 * dop * (d.fast ? 1.25 : 1); v.o.frequency.setTargetAtTime(f, t, .12); v.sub.frequency.setTargetAtTime(f / 2, t, .12); v.g.gain.setTargetAtTime(.8, t, .3); }
+        else { const sp = d.vel.length(), f = v.f0 * dop * (1 + sp / 45); for (const [o, k] of v.os) o.frequency.setTargetAtTime(f * k * (1 + (Math.random() - .5) * .004), t, .08); v.g.gain.setTargetAtTime(.55, t, .2); }
       });
     }
-    const e = this.eng; if (!e) return; let ef = 0, eg = 0;
-    if (state === 'play' && mode === 'mog' && sub === 'truck') { ef = 38 + Math.abs(truck.v) * 3.2 + Math.abs(joyL.y) * 20; eg = .09; }
-    else if (state === 'play' && sub === 'foot' && mode === 'mog') { ef = 30; eg = Math.max(0, .05 - player.pos.distanceTo(truck.pos) * .002); }
-    else if (state === 'play' && mode === 'plane' && !st.crashed) { ef = 45 + st.thr * 75 + st.vel.length() * .12; eg = .06 + st.thr * .08; }
-    e.eo.frequency.setTargetAtTime(ef, t, .15); e.eo2.frequency.setTargetAtTime(ef * 2, t, .15); e.eg.gain.setTargetAtTime(eg, t, .2); e.el.frequency.setTargetAtTime(250 + ef * 6, t, .2);
+    const e = this.eng; let f = 0, g = 0, clat = 0, road = 0, wind = 0, lp = 500;
+    if (state === 'play' && mode === 'mog') {
+      const spd = Math.abs(truck.v), thr = Math.abs(joyL.y), gear = clamp(Math.floor(spd / 7.5) + 1, 1, 5), rpm = 820 + clamp((spd - (gear - 1) * 7.5) / 7.5, 0, 1) * 2300 * (gear > 1 ? .8 : 1) + (gear > 1 ? 700 : 0) + thr * 350;
+      if (gear !== e.gear) { e.gear = gear; if (sub === 'truck') this.burst({ g: .12, bp: 600, q: 1, dur: .08 }); }
+      f = rpm / 60 * 2; g = sub === 'truck' ? .5 + thr * .25 : .45; clat = .12 + thr * .1; lp = 380 + thr * 700 + rpm * .08; road = sub === 'truck' ? clamp(spd / 30, 0, 1) * .12 : 0;
+      this.setPos(e.p, truck.pos.clone().setY(1)); e.mod.frequency.setTargetAtTime(f, t, .05);
+    } else if (state === 'play' && mode === 'plane' && !st.crashed) {
+      const rpm = 1100 + st.thr * 1600; f = rpm / 60 * 3; g = .35 + st.thr * .35; clat = .05; lp = view === 'fp' ? 300 + st.thr * 500 : 700 + st.thr * 1400; wind = clamp(st.vel.length() / 110, 0, 1) * (view === 'fp' ? .05 : .1);
+      this.setPos(e.p, st.pos); e.mod.frequency.setTargetAtTime(rpm / 60 * 3, t, .05);
+    }
+    const wk = mode === 'plane' ? 'radial' : 'diesel'; if (e.wk !== wk) { e.wk = wk; e.o.setPeriodicWave(this.waves[wk]); }
+    e.o.frequency.setTargetAtTime(Math.max(20, f), t, .08); e.g.gain.setTargetAtTime(g, t, .15); e.cg.gain.setTargetAtTime(clat, t, .15); e.lp.frequency.setTargetAtTime(lp, t, .1);
+    e.rg.gain.setTargetAtTime(road, t, .2); e.wg.gain.setTargetAtTime(wind, t, .2); e.wf.frequency.setTargetAtTime(600 + wind * 6000, t, .3);
+    if (this.amb) this.amb.cg.gain.setTargetAtTime(state === 'play' ? .05 : .02, t, .5);
+  },
+  // универсальный «кусок шума»: g — громкость, hp/lp/bp — фильтры, dur — длительность
+  burst({ g = .5, hp = 0, lp = 0, bp = 0, q = 1, dur = .1, at = 0, rate = 1, brown = false, attack = .001, sweep = 0, dest = null, verb = 0, echo = 0 }) {
+    const c = this.ctx; if (!c) return; const t = c.currentTime + at, s = this.src(brown ? this.brown : this.white); s.playbackRate.value = rate;
+    let node = s;
+    if (hp) { const f = c.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = hp; node.connect(f); node = f; }
+    if (bp) { const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = bp; f.Q.value = q; node.connect(f); node = f; }
+    if (lp) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(lp, t); if (sweep) f.frequency.exponentialRampToValueAtTime(Math.max(60, lp * sweep), t + dur); node.connect(f); node = f; }
+    const env = c.createGain(); env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(g, t + attack); env.gain.exponentialRampToValueAtTime(.0003, t + dur);
+    node.connect(env); env.connect(dest || this.master);
+    if (verb) { const v = c.createGain(); v.gain.value = verb; env.connect(v); v.connect(this.verbIn); }
+    if (echo) { const v = c.createGain(); v.gain.value = echo; env.connect(v); v.connect(this.echoIn); }
+    s.start(t, Math.random() * (brown ? 3 : 1.5)); s.stop(t + dur + .05);
+  },
+  tone({ f0, f1 = f0, g = .3, dur = .1, at = 0, type = 'sine', dest = null, verb = 0 }) {
+    const c = this.ctx; if (!c) return; const t = c.currentTime + at, o = c.createOscillator(), env = c.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(g, t + .002); env.gain.exponentialRampToValueAtTime(.0003, t + dur);
+    o.connect(env); env.connect(dest || this.master); if (verb) { const v = c.createGain(); v.gain.value = verb; env.connect(v); v.connect(this.verbIn); }
+    o.start(t); o.stop(t + dur + .05);
   }
 };
 const sfx = {
-  burst(gain, lp, dur, rate = 1, delay = 0, thump = 0) {
-    const c = audio.ctx; if (!c) return; const t = c.currentTime + delay, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = audio.noise; s.playbackRate.value = rate; f.type = 'lowpass'; f.frequency.setValueAtTime(lp, t); f.frequency.exponentialRampToValueAtTime(Math.max(80, lp * .2), t + dur);
-    g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(.0005, t + dur); s.connect(f); f.connect(g); g.connect(audio.master); s.start(t, Math.random()); s.stop(t + dur + .05);
-    if (thump) { const o = c.createOscillator(), og = c.createGain(); o.frequency.setValueAtTime(thump, t); o.frequency.exponentialRampToValueAtTime(thump * .4, t + dur * .8); og.gain.setValueAtTime(gain * .9, t); og.gain.exponentialRampToValueAtTime(.0005, t + dur); o.connect(og); og.connect(audio.master); o.start(t); o.stop(t + dur + .05); }
+  gun(kind) {
+    const a = audio; if (!a.ctx) return; const r = .92 + Math.random() * .16;
+    if (kind === 'mg') {   // ДШК: хлёсткий щелчок, плотное тело, тяжёлый удар, эхо от домов
+      a.burst({ g: .9, hp: 2400, dur: .012, rate: r });
+      a.burst({ g: 1.0, bp: 800 * r, q: .8, dur: .19, verb: .55, echo: .55 });
+      a.burst({ g: .7, lp: 1400, sweep: .15, dur: .3, brown: true, verb: .4 });
+      a.tone({ f0: 105 * r, f1: 34, g: .9, dur: .24 });
+      if (Math.random() < .35) a.tone({ f0: 3600 + Math.random() * 1500, g: .03, dur: .06, at: .45 + Math.random() * .4 });
+    } else if (kind === 'ak') {   // АК-74: резкий хлопок, лязг затвора, звон гильзы
+      a.burst({ g: .85, hp: 3200, dur: .008, rate: r });
+      a.burst({ g: .85, bp: 1500 * r, q: 1, dur: .1, verb: .45, echo: .45 });
+      a.burst({ g: .45, lp: 2200, sweep: .2, dur: .18, brown: true, verb: .3 });
+      a.tone({ f0: 160 * r, f1: 55, g: .55, dur: .12 });
+      a.burst({ g: .09, bp: 4300, q: 9, dur: .02, at: .032 });
+      if (Math.random() < .45) a.tone({ f0: 4200 + Math.random() * 1800, g: .025, dur: .05, at: .35 + Math.random() * .4 });
+    } else {   // авиационные пулемёты — приглушённо из кабины
+      a.burst({ g: .45, bp: 1100 * r, q: .9, dur: .07, lp: view === 'fp' ? 1800 : 6000 });
+      a.tone({ f0: 120 * r, f1: 50, g: .5, dur: .09 });
+    }
   },
-  gun(kind) { if (kind === 'mg') this.burst(.9, 2200, .22, .85, 0, 75); else if (kind === 'ak') this.burst(.75, 3600, .13, 1.1, 0, 120); else this.burst(.45, 2600, .1, 1, 0, 90); },
-  boom(pos, big = 1) { const d = pos.distanceTo(camera.position); const g = clamp(1.4 * big * 300 / (d + 300), .02, 1.4); this.burst(g, clamp(1800 * 300 / (d + 300), 200, 1800), .9 + big * .6, .6, Math.min(3, d / 340), 55); },
-  tick() { const c = audio.ctx; if (!c) return; const o = c.createOscillator(), g = c.createGain(); o.frequency.value = 1900; o.type = 'square'; g.gain.setValueAtTime(.05, c.currentTime); g.gain.exponentialRampToValueAtTime(.0005, c.currentTime + .05); o.connect(g); g.connect(audio.master); o.start(); o.stop(c.currentTime + .06); },
-  click() { this.burst(.25, 5000, .03, 2); },
-  reload() { this.burst(.35, 4000, .05, 2); this.burst(.3, 3000, .06, 1.6, .9); this.burst(.4, 4500, .05, 2.2, 1.9); },
-  jump() { this.burst(.35, 900, .2, .8); },
-  thud() { this.burst(.7, 600, .35, .6, 0, 50); },
-  siren() {
-    const c = audio.ctx; if (!c) return; const t = c.currentTime;
-    for (const det of [0, 3]) { const o = c.createOscillator(), g = c.createGain(), lfo = c.createOscillator(), lg = c.createGain();
-      o.type = 'sawtooth'; o.frequency.value = 420 + det; lfo.frequency.value = .22; lg.gain.value = 240; lfo.connect(lg); lg.connect(o.frequency);
-      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.06, t + 1.2); g.gain.setValueAtTime(.06, t + 5); g.gain.linearRampToValueAtTime(0, t + 7.5);
-      o.connect(lp); lp.connect(g); g.connect(audio.master); o.start(t); lfo.start(t); o.stop(t + 7.6); lfo.stop(t + 7.6); }
+  boom(pos, big = 1) {
+    const a = audio; if (!a.ctx) return; const d = pos.distanceTo(camera.position), at = Math.min(4, d / 343);
+    const p = a.panner(30); a.setPos(p, pos); const air = a.ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = a.airCut(d) * .6; air.connect(p);
+    const send = a.ctx.createGain(); send.gain.value = clamp(.4 + d / 2000, .4, 1.2); air.connect(send); send.connect(a.verbIn);
+    const k = clamp(big, .3, 2.5);
+    if (d < 700) a.burst({ g: 1.2 * k, hp: 1200, dur: .03, at, dest: air });
+    a.burst({ g: 1.6 * k, lp: 1400, sweep: .1, dur: 1.2 + k * .5, brown: true, at, dest: air, attack: .004 });
+    a.tone({ f0: 62, f1: 24, g: 1.3 * k, dur: .9 + k * .4, at, dest: air });
+    a.burst({ g: .6 * k, lp: 240, dur: 2.6 + k, brown: true, at: at + .08, dest: air, attack: .15 });
+    if (d < 400) for (let i = 0; i < 10; i++) a.burst({ g: .18 * k, hp: 2500, dur: .006 + Math.random() * .01, at: at + .2 + Math.random() * 1.4, dest: air });
+  },
+  tick() { const a = audio; a.tone({ f0: 2850, g: .06, dur: .07 }); a.tone({ f0: 4150, g: .04, dur: .05 }); a.burst({ g: .08, hp: 3000, dur: .01 }); },
+  click() { audio.burst({ g: .2, bp: 3500, q: 4, dur: .025 }); },
+  reload() {
+    const a = audio;
+    a.burst({ g: .25, bp: 3400, q: 6, dur: .02 });
+    a.burst({ g: .18, bp: 1200, q: 2, dur: .14, at: .08 });
+    a.burst({ g: .32, bp: 2000, q: 4, dur: .035, at: 1.05 }); a.tone({ f0: 220, f1: 120, g: .2, dur: .05, at: 1.05 });
+    a.burst({ g: .22, bp: 2600, q: 5, dur: .09, at: 1.75 });
+    a.burst({ g: .38, bp: 1500, q: 3, dur: .05, at: 2.0 }); a.tone({ f0: 300, f1: 140, g: .22, dur: .06, at: 2.0 });
+  },
+  step() { const a = audio; a.burst({ g: .12 + Math.random() * .05, bp: 600 + Math.random() * 400, q: 1.2, dur: .06 }); a.burst({ g: .07, hp: 2500, dur: .03, at: .01 }); a.tone({ f0: 90, f1: 50, g: .08, dur: .05 }); },
+  jump() { const a = audio; a.burst({ g: .3, lp: 500, dur: .2, brown: true }); a.burst({ g: .14, bp: 1500, q: 1, dur: .08, at: .02 }); a.burst({ g: .25, bp: 900, q: 2, dur: .05, at: .3 }); },
+  thud() { const a = audio; a.burst({ g: .8, bp: 380, q: 1.5, dur: .4, verb: .3 }); a.tone({ f0: 70, f1: 35, g: .7, dur: .3 }); a.burst({ g: .25, bp: 2600, q: 6, dur: .2, at: .02 }); },
+  siren() {   // электромеханическая сирена вдалеке: разгон, вой, спад
+    const a = audio, c = a.ctx; if (!c) return; const t = c.currentTime;
+    const p = a.panner(200); a.setPos(p, new V3(0, 60, 0).lerp(camera.position, .3).add(new V3(600, 0, -900)));
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800; const g = c.createGain(); g.gain.value = 0; const send = c.createGain(); send.gain.value = .9;
+    lp.connect(g); g.connect(p); g.connect(send); send.connect(a.verbIn);
+    for (const det of [0, 1.7]) {
+      const o = c.createOscillator(); o.setPeriodicWave(a.waves.siren); o.connect(lp);
+      o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(430 + det, t + 3.2); o.frequency.setValueAtTime(430 + det, t + 6.5);
+      o.frequency.exponentialRampToValueAtTime(220, t + 9.5); o.frequency.exponentialRampToValueAtTime(430 + det, t + 12); o.frequency.exponentialRampToValueAtTime(90, t + 17);
+      o.start(t); o.stop(t + 17.2);
+    }
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1.4, t + 2.5); g.gain.setValueAtTime(1.4, t + 13); g.gain.linearRampToValueAtTime(0, t + 17);
   }
 };
 
@@ -610,7 +747,7 @@ function drawOverlay() {
   else if (!(sub === 'foot' && W.zoom)) { for (const [a, b] of [[[-16, 0], [-6, 0]], [[6, 0], [16, 0]], [[0, 6], [0, 16]]]) { o2.beginPath(); o2.moveTo(cx + a[0], cy + a[1]); o2.lineTo(cx + b[0], cy + b[1]); o2.stroke(); } o2.fillStyle = '#ff5a4a'; o2.fillRect(cx - 1.5, cy - 1.5, 3, 3); }
   else { o2.beginPath(); o2.arc(cx, cy, 3, 0, 7); o2.fillStyle = '#ff5a4a'; o2.fill(); o2.strokeStyle = '#000a'; o2.lineWidth = 60; o2.beginPath(); o2.arc(cx, cy, Math.min(SW, SH) * .42 + 30, 0, 7); o2.stroke(); }
   // радар
-  const R = 54, rx = 18 + R + (parseFloat(getComputedStyle(document.body).paddingLeft) || 0), ry = 64 + R;
+  const R = 54, rx = SW - 18 - R, ry = 64 + R;
   o2.fillStyle = '#0d1219cc'; o2.strokeStyle = '#ffffff33'; o2.lineWidth = 1; o2.beginPath(); o2.arc(rx, ry, R, 0, 7); o2.fill(); o2.stroke();
   o2.beginPath(); o2.arc(rx, ry, R / 2, 0, 7); o2.stroke(); o2.beginPath(); o2.moveTo(rx, ry - R); o2.lineTo(rx, ry - R + 8); o2.stroke();
   const camF = camera.getWorldDirection(new V3()), hd = Math.atan2(camF.x, -camF.z), base = truckOrPlayer(), rr = mode === 'plane' ? 8000 : 4000;
@@ -688,7 +825,7 @@ function loop(t) {
   }
   updCars(dt); updFx(dt); updColumns(dt);
   flashT -= dt; flashLight.intensity = flashT > 0 ? flashLight.intensity * .85 : 0;
-  updCamera(dt);
+  updCamera(dt); updateTreeShadows(camera.position); sunGlow.position.copy(camera.position).addScaledVector(sunDir, 20000);
   const rl = getRunwayLights(); if (rl) rl.visible = Math.hypot(camera.position.x - AIR.x, camera.position.z - AIR.z) < 15000;
   audio.tickVoices();
   renderer.render(scene, camera); drawOverlay();

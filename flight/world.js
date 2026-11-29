@@ -48,6 +48,8 @@ sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -450, right: 450, top: 450, bottom: -450, near: 10, far: 7000 });
 sun.shadow.bias = -.0003; sun.shadow.normalBias = 1.5;
 scene.add(sun, sun.target);
+export const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(128, 128, (x, w) => { const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,250,235,1)'); g.addColorStop(.12, 'rgba(255,238,200,.85)'); g.addColorStop(.35, 'rgba(255,214,150,.22)'); g.addColorStop(1, 'rgba(255,200,140,0)'); x.fillStyle = g; x.fillRect(0, 0, w, w); }), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false }));
+sunGlow.scale.setScalar(5200); sunGlow.renderOrder = -1; scene.add(sunGlow);
 { // отражения неба на стекле, воде, металле
   const pm = new THREE.PMREMGenerator(renderer), es = new THREE.Scene(), s2 = new Sky();
   s2.scale.setScalar(1000); s2.material.uniforms.sunPosition.value.copy(sunDir);
@@ -278,25 +280,8 @@ async function buildWorld() {
   }
   setLoad(.45); await tick();
 
-  // лес
-  {
-    const cone = new THREE.ConeGeometry(3.6, 11, 7).translate(0, 8.5, 0), trunk = new THREE.CylinderGeometry(.45, .55, 3.2, 5).translate(0, 1.6, 0);
-    const paint = (g, hex) => { const n = g.attributes.position.count, a = new Float32Array(n * 3), cc = new THREE.Color(hex); for (let i = 0; i < n; i++) a.set([cc.r, cc.g, cc.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
-    const tg = mergeGeometries([paint(cone.toNonIndexed(), 0x2d5a2a), paint(trunk.toNonIndexed(), 0x5a3f2a)]);
-    const N = 16000, im = new THREE.InstancedMesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, flatShading: true }), N);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c3 = new THREE.Color(); let k = 0, tries = 0;
-    while (k < N && tries < 400000) {
-      tries++;
-      const far = rnd() < .55, x = (rnd() - .5) * (far ? 52000 : 21000), z = (rnd() - .5) * (far ? 52000 : 21000), r = Math.hypot(x, z);
-      const yard = r < 10400 && vnoise(x / 260, z / 260) > .62 && rnd() < .55 && !RINGS.some(q => Math.abs(r - q.r) < 60) && !LANDMARK_CLEAR.some(q => (x - q.x) ** 2 + (z - q.z) ** 2 < q.r * q.r);
-      const ok = (fbm(x / 2600 + 3, z / 2600) > .56 && r > 10800 && r < 26000) || inPark(x, z) || yard;
-      if (!ok || riverDist(x, z) < 160 || nearAirfield(x, z, 300)) continue;
-      const s = .7 + rnd() * .9;
-      m4.compose(new V3(x, 0, z), q.setFromAxisAngle(new V3(0, 1, 0), rnd() * 6), new V3(s, s * (.8 + rnd() * .5), s));
-      im.setMatrixAt(k, m4); im.setColorAt(k, c3.setHSL(.27 + rnd() * .06, .35 + rnd() * .2, .55 + rnd() * .3)); k++;
-    }
-    im.count = k; scene.add(im);
-  }
+  // деревья: ели, сосны, берёзы, липы и клёны с объёмной листвой
+  buildTrees();
   setLoad(.55); await tick();
 
   buildKremlin(); setLoad(.62); await tick();
@@ -305,6 +290,93 @@ async function buildWorld() {
   buildAirfield(); setLoad(.82); await tick();
   flushBatches();
   ROADS.length = 0; for (const q of RINGS) ROADS.push({ kind: 'ring', r: q.r, w: q.w }); for (let i = 0; i < 11; i++) ROADS.push({ kind: 'rad', a: i / 11 * Math.PI * 2 + .2, r0: 2100, len: 24000 });
+}
+
+// ---------- деревья: атлас листвы и коры, участки по 2 км, тени только рядом ----------
+const TREE_CHUNKS = [];
+const TREE_CHUNK = 2000, TREE_VIEW = 6500;
+function shade(hex, k) { const c = new THREE.Color(hex); c.offsetHSL(0, 0, k); return '#' + c.getHexString(); }
+function blob(detail, rough, seedOff) {
+  const g = new THREE.IcosahedronGeometry(1, detail), a = g.attributes.position, seen = new Map();
+  for (let i = 0; i < a.count; i++) { const key = `${a.getX(i).toFixed(3)},${a.getY(i).toFixed(3)},${a.getZ(i).toFixed(3)}`; if (!seen.has(key)) seen.set(key, 1 - rough + vnoise(a.getX(i) * 2.3 + seedOff, a.getZ(i) * 2.3 + a.getY(i)) * rough * 2); const s = seen.get(key); a.setXYZ(i, a.getX(i) * s, a.getY(i) * s, a.getZ(i) * s); }
+  g.computeVertexNormals(); return g.toNonIndexed();
+}
+// атлас 512×256: слева листва с прозрачностью, справа сверху кора, справа снизу берёста, угол — сплошная хвоя
+const treeAtlas = canvasTex(512, 256, (x) => {
+  x.clearRect(0, 0, 512, 256);
+  for (let i = 0; i < 1300; i++) { const px = Math.random() * 256, py = Math.random() * 256, s = 4 + Math.random() * 8, k = Math.random();
+    x.fillStyle = k < .15 ? '#e8f0c8' : k < .6 ? '#c8d8a8' : '#9cb080'; x.save(); x.translate(px, py); x.rotate(Math.random() * 3.14); x.beginPath(); x.ellipse(0, 0, s, s * .5, 0, 0, 7); x.fill(); x.restore(); }
+  x.fillStyle = '#6a5040'; x.fillRect(256, 0, 128, 128); for (let i = 0; i < 300; i++) { x.fillStyle = Math.random() < .5 ? '#4a382c' : '#7a604c'; x.fillRect(256 + Math.random() * 128, Math.random() * 128, 2, 6 + Math.random() * 12); }
+  x.fillStyle = '#ecebe4'; x.fillRect(256, 128, 128, 128); for (let i = 0; i < 60; i++) { x.fillStyle = Math.random() < .7 ? '#26231f' : '#8a857c'; x.fillRect(256 + Math.random() * 128, 128 + Math.random() * 128, 6 + Math.random() * 20, 2 + Math.random() * 3); }
+  x.fillStyle = '#ffffff'; x.fillRect(384, 0, 128, 256);
+});
+function region(g, u0, v0, u1, v1, color) {
+  const uv = g.attributes.uv, n = g.attributes.position.count, col = new Float32Array(n * 3), c = new THREE.Color(color);
+  for (let i = 0; i < n; i++) { uv.setXY(i, u0 + (u1 - u0) * (uv.getX(i) % 1), v0 + (v1 - v0) * (uv.getY(i) % 1)); col.set([c.r, c.g, c.b], i * 3); }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k); return g;
+}
+const LEAF = [0, 0, .5, 1], BARK = [.5, .5, .75, 1], BIRCH = [.5, 0, .75, .5], SOLID = [.76, .02, .98, .98];
+function treeGeos() {
+  const ni = g => g.toNonIndexed();
+  const spruce = mergeGeometries([
+    region(ni(new THREE.CylinderGeometry(.25, .4, 3, 6).translate(0, 1.5, 0)), ...BARK, 0xffffff),
+    ...[[3.4, 6, 5], [2.7, 5.2, 8.6], [1.8, 4.6, 11.8], [.9, 3, 14.6]].map(([r, h, y]) => region(ni(new THREE.ConeGeometry(r, h, 8).translate(0, y, 0)), ...SOLID, 0x2a4a2e))]);
+  const pine = mergeGeometries([
+    region(ni(new THREE.CylinderGeometry(.22, .35, 14, 7).translate(0, 7, 0)), ...BARK, 0xc8784a),
+    region(blob(0, .1, 3).scale(2, 1.2, 2).translate(0, 14.2, 0), ...SOLID, 0x2c4422),
+    region(blob(1, .3, 21).scale(2.8, 1.8, 2.8).translate(0, 14.5, 0), ...LEAF, 0x4a6a34)]);
+  const birch = mergeGeometries([
+    region(ni(new THREE.CylinderGeometry(.14, .22, 9, 7).translate(0, 4.5, 0)), ...BIRCH, 0xffffff),
+    region(blob(0, .1, 4).scale(1.5, 2.8, 1.5).translate(0, 9.2, 0), ...SOLID, 0x3e5a2a),
+    region(blob(1, .25, 5).scale(2.4, 4.2, 2.4).translate(0, 9.5, 0), ...LEAF, 0x86b048)]);
+  const broad = mergeGeometries([
+    region(ni(new THREE.CylinderGeometry(.18, .32, 7, 7).translate(0, 3.5, 0)), ...BARK, 0xffffff),
+    region(blob(0, .1, 3).scale(3, 3.2, 3).translate(0, 8.2, 0), ...SOLID, 0x2c4420),
+    region(blob(1, .22, 1).scale(3.6, 3.8, 3.6).translate(0, 8.6, 0), ...LEAF, 0x5a8438),
+    region(blob(1, .25, 7).scale(2.4, 2.6, 2.4).translate(1.8, 7.2, .8), ...LEAF, 0x5a8438)]);
+  return { spruce, pine, birch, broad };
+}
+function buildTrees() {
+  treeAtlas.wrapS = treeAtlas.wrapT = THREE.ClampToEdgeWrapping;
+  const mat = new THREE.MeshStandardMaterial({ map: treeAtlas, vertexColors: true, alphaTest: .4, side: THREE.DoubleSide, roughness: .9 });
+  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: treeAtlas, alphaTest: .4, side: THREE.DoubleSide });
+  const G = treeGeos(), chunks = new Map();
+  const okSpot = (x, z, pad) => riverDist(x, z) > RIVER_W / 2 + pad && !nearAirfield(x, z, 300) && !hitBuilding(new V3(x, 2, z));
+  const add = (kind, x, z, s) => { const k = Math.floor(x / TREE_CHUNK) + ',' + Math.floor(z / TREE_CHUNK); let c = chunks.get(k); if (!c) chunks.set(k, c = { cx: (Math.floor(x / TREE_CHUNK) + .5) * TREE_CHUNK, cz: (Math.floor(z / TREE_CHUNK) + .5) * TREE_CHUNK, kinds: {} }); (c.kinds[kind] ||= []).push({ x, z, s, a: rnd() * 6 }); };
+  // лесопарки: густо
+  for (const p of PARKS) { const n = Math.round(Math.PI * p.r * p.r / 1600); for (let i = 0; i < n; i++) { const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * p.r, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r; if (!okSpot(x, z, 25)) continue; const t = rnd(); add(t < .35 ? 'broad' : t < .65 ? 'birch' : t < .85 ? 'pine' : 'spruce', x, z, .75 + rnd() * .55); } }
+  // леса за МКАД
+  for (let tries = 0, n = 0; n < 26000 && tries < 500000; tries++) {
+    const x = (rnd() - .5) * 52000, z = (rnd() - .5) * 52000, r = Math.hypot(x, z);
+    if (!(fbm(x / 2600 + 3, z / 2600) > .56 && r > 10800 && r < 26000) || !okSpot(x, z, 140)) continue;
+    const t = rnd(); add(t < .42 ? 'spruce' : t < .68 ? 'pine' : t < .9 ? 'birch' : 'broad', x, z, .75 + rnd() * .6); n++;
+  }
+  // дворы и бульвары
+  for (let tries = 0, n = 0; n < 9000 && tries < 250000; tries++) {
+    const x = (rnd() - .5) * 21000, z = (rnd() - .5) * 21000, r = Math.hypot(x, z);
+    if (r > 10400 || vnoise(x / 260, z / 260) < .58 || RINGS.some(q => Math.abs(r - q.r) < q.w / 2 + 8) || LANDMARK_CLEAR.some(q => (x - q.x) ** 2 + (z - q.z) ** 2 < q.r * q.r) || !okSpot(x, z, 30)) continue;
+    const t = rnd(); add(t < .55 ? 'broad' : t < .85 ? 'birch' : 'spruce', x, z, .7 + rnd() * .5); n++;
+  }
+  for (const q of RINGS.slice(0, 1)) for (let a = 0; a < Math.PI * 2; a += 22 / q.r) for (const off of [-q.w / 2 - 9, q.w / 2 + 9]) { const x = Math.cos(a) * (q.r + off), z = Math.sin(a) * (q.r + off); if (okSpot(x, z, 20)) add('broad', x, z, .78 + rnd() * .2); }
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c3 = new THREE.Color(), Yax = new V3(0, 1, 0);
+  for (const c of chunks.values()) {
+    c.meshes = [];
+    for (const kind in c.kinds) {
+      const list = c.kinds[kind], im = new THREE.InstancedMesh(G[kind], mat, list.length);
+      list.forEach((t, i) => { m4.compose(new V3(t.x, 0, t.z), q.setFromAxisAngle(Yax, t.a), new V3(t.s, t.s * (.9 + (i % 7) * .04), t.s)); im.setMatrixAt(i, m4); im.setColorAt(i, c3.setHSL(.25 + ((i * 13) % 10) / 300, .1 + ((i * 7) % 10) / 60, .8 + ((i * 37) % 100) / 600)); });
+      im.customDepthMaterial = depth; im.receiveShadow = true; im.castShadow = false; im.computeBoundingSphere(); scene.add(im); c.meshes.push(im);
+    }
+    TREE_CHUNKS.push(c);
+  }
+}
+let treeAt = new V3(1e9, 0, 0);
+export function updateTreeShadows(p) {
+  if (p.distanceTo(treeAt) < 60) return; treeAt.copy(p);
+  for (const c of TREE_CHUNKS) {
+    const dx = Math.max(0, Math.abs(p.x - c.cx) - TREE_CHUNK / 2), dz = Math.max(0, Math.abs(p.z - c.cz) - TREE_CHUNK / 2), d = Math.hypot(dx, dz);
+    const vis = d < TREE_VIEW + Math.max(0, p.y * 2), shadow = d < 450 && p.y < 900;
+    for (const m of c.meshes) { m.visible = vis; m.castShadow = shadow; }
+  }
 }
 
 function buildKremlin() {

@@ -41,7 +41,7 @@ html,body{margin:0;height:100%;background:#0e1622;color:var(--ink);font:15px/1.4
 .btn{pointer-events:auto;min-width:44px;min-height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:700 13px Manrope,system-ui;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;touch-action:none}
 .btn.on{border-color:var(--ok);color:var(--ok)}.btn.amber{border-color:var(--amber);color:var(--amber)}
 .btn:focus-visible,.big:focus-visible,.card:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
-.weap{position:absolute;right:calc(env(safe-area-inset-right) + 128px);bottom:calc(env(safe-area-inset-bottom) + 14px);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 10px;font-size:12px;min-width:120px}
+.weap{position:absolute;right:calc(env(safe-area-inset-right) + 18px);bottom:calc(env(safe-area-inset-bottom) + 14px);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 10px;font-size:12px;min-width:120px}
 .weap b{display:block;font-size:13px}.weap .bar{height:5px;border-radius:3px;background:#ffffff1f;margin-top:4px;overflow:hidden}.weap .bar i{display:block;height:100%;background:var(--amber);width:0}
 .ctl{position:fixed;inset:0;pointer-events:none}
 .look{position:absolute;top:0;bottom:0;right:0;width:58%;pointer-events:auto;touch-action:none}
@@ -49,10 +49,10 @@ html,body{margin:0;height:100%;background:#0e1622;color:var(--ink);font:15px/1.4
 .joy.right{left:auto;right:calc(env(safe-area-inset-right) + 18px)}
 .joy .stick{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#f4f6f9,#9aa3b2);box-shadow:0 4px 14px #000a}
 .joy .lab{position:absolute;top:-20px;left:0;right:0;text-align:center;font-size:11px;color:var(--mute);font-weight:700;white-space:nowrap}
-.fire{position:absolute;right:calc(env(safe-area-inset-right) + 18px);bottom:calc(env(safe-area-inset-bottom) + 18px);width:96px;height:96px;border-radius:50%;border:2px solid #ff5a4a99;background:radial-gradient(circle,#ff5a4a55,#3a0d0dcc);color:#fff;font:800 15px Manrope,system-ui;pointer-events:auto;touch-action:none}
+.fire{position:absolute;left:calc(env(safe-area-inset-left) + 44px);bottom:calc(env(safe-area-inset-bottom) + min(42vh,160px) + 40px);width:88px;height:88px;border-radius:50%;border:2px solid #ff5a4a99;background:radial-gradient(circle,#ff5a4a55,#3a0d0dcc);color:#fff;font:800 15px Manrope,system-ui;pointer-events:auto;touch-action:none}
 .fire.on{background:radial-gradient(circle,#ff7a5a,#7a1d12)}
-.fire.plane{bottom:calc(env(safe-area-inset-bottom) + min(42vh,160px) + 30px);width:76px;height:76px}
-.rbtns{position:absolute;right:calc(env(safe-area-inset-right) + 124px);bottom:calc(env(safe-area-inset-bottom) + 84px);display:flex;flex-direction:column;gap:8px;pointer-events:auto}
+.fire.plane{left:auto;right:calc(env(safe-area-inset-right) + 18px);bottom:calc(env(safe-area-inset-bottom) + min(42vh,160px) + 30px);width:76px;height:76px}
+.rbtns{position:absolute;right:calc(env(safe-area-inset-right) + 18px);bottom:calc(env(safe-area-inset-bottom) + 70px);display:flex;flex-direction:column;gap:8px;pointer-events:auto}
 .thr{position:absolute;left:calc(env(safe-area-inset-left) + 14px);bottom:calc(env(safe-area-inset-bottom) + 14px);width:64px;height:min(48vh,220px);pointer-events:auto;touch-action:none}
 .thr .track{position:absolute;inset:0 14px;border-radius:12px;background:#0b0f16d9;border:1px solid var(--line);overflow:hidden}
 .thr .fill{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(#ffb547,#ff7a3a)}
@@ -78,6 +78,8 @@ h2{font:800 clamp(24px,4.5vw,32px)/1.1 Manrope,system-ui;margin:0}
 .err{color:var(--red);max-width:40ch}
 .rotate{position:fixed;inset:0;z-index:50;display:grid;place-content:center;gap:12px;text-align:center;background:#0b1220f5;padding:24px}
 .rotate svg{width:84px;height:84px;margin:0 auto;color:var(--amber)}
+.fire{}
+@media (max-height:360px){.fire{width:72px;height:72px;bottom:calc(env(safe-area-inset-bottom) + min(42vh,160px) + 22px)}}
 .vig{position:fixed;inset:0;pointer-events:none;transition:box-shadow .15s}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>

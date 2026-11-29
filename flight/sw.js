@@ -1,5 +1,5 @@
 // Игра работает без интернета после первого запуска.
-const CACHE = 'pvo-v1';
+const CACHE = 'pvo-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png',
   './lib/three.module.js', './lib/three.core.js',
   './game.js', './world.js', './plane.js', './lib/addons/objects/Sky.js', './lib/addons/utils/BufferGeometryUtils.js'];
