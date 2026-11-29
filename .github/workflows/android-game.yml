@@ -30,6 +30,7 @@ jobs:
         run: |
           mkdir -p build/www
           cp game/index.html game/manifest.webmanifest game/*.png build/www/
+          cp -r game/lib build/www/
           cp package.json build/
           cat > build/capacitor.config.json <<'JSON'
           { "appId": "ru.astropatrol.game", "appName": "Астро-патруль", "webDir": "www", "backgroundColor": "#070a12" }
@@ -78,7 +79,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: game-latest
-          name: Астро-патруль (игра)
+          name: Астро-патруль 3D (игра)
           body: Скачайте AstroPatrol.apk и установите на Android.
           files: AstroPatrol.apk
           make_latest: false
