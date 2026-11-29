@@ -412,33 +412,60 @@ function fixCar(g) { // арки «за пределами» (z = 9) у стёк
 }
 
 // ---------- солдат с автоматом (поворачивается всем телом, руки держат АК) ----------
-export function buildSoldier(g, kind = 'army') {
-  // army — камуфляж; terror — тёмная одежда и балаклава; police — тёмно-синяя форма
-  const K = { army: [0x5c6142, 0x3f442e, 0x4a5236, true], terror: [0x2a2a2c, 0x1f2022, 0x161616, false], police: [0x1f2b44, 0x151c2c, 0x18203a, true] }[kind];
-  const cam = std(K[3] && kind === 'army' ? 0x5c6142 : K[0], .9, 0, K[3] && kind === 'army' ? { map: camoTex } : {}), vest = std(K[1], .85, .05), skin = std(kind === 'terror' ? 0x1a1a1a : 0xc89a7a, .7, 0), boot = std(0x1b1b1b, .8, .1), helm = std(K[2], .6, .1), black = std(0x141414, .5, .5);
-  camoTex.repeat?.set(1, 1);
+export function buildSoldier(g, kind = 'army', shield = false) {
+  // army — камуфляж; terror — тёмная одежда и балаклава; police — тёмно-синяя форма, шлем со стеклом, бронежилет
+  const army = kind === 'army', terror = kind === 'terror', police = kind === 'police';
+  const cloth = std(army ? 0xffffff : terror ? 0x2b2b2e : 0x1d2940, .92, 0, army ? { map: camoTex } : {});
+  const vestM = std(army ? 0x4a5034 : terror ? 0x1c1d1f : 0x111827, .85, .05), skin = std(0xc49478, .65, 0), boot = std(0x161616, .7, .1);
+  const helmM = std(army ? 0x4c5538 : police ? 0x141b2a : 0x161616, .45, .25), glove = std(0x1a1a1a, .8, 0), metal = std(0x161718, .45, .6), wood = std(0x6a3518, .55, 0);
+  const cap = (r, len, mat, x, y, z, rx = 0, ry = 0, rz = 0, p = body) => mk(p, new THREE.CapsuleGeometry(r, len, 6, 12), mat, x, y, z, rx, ry, rz);
   const body = new THREE.Group(); g.add(body); g.userData.body = body;
+  // ноги: бедро, голень, ботинок
   for (const s of [-1, 1]) {
-    mk(body, new THREE.CylinderGeometry(.075, .065, .82, 8), cam, s * .1, .45, 0);
-    mk(body, new THREE.BoxGeometry(.12, .1, .26), boot, s * .1, .05, -.04);
+    cap(.078, .34, cloth, s * .1, .78, 0, 0, 0, s * .03);
+    cap(.064, .34, cloth, s * .105, .36, .01);
+    if (police || army) mk(body, new THREE.SphereGeometry(.07, 10, 8), vestM, s * .105, .56, -.06).scale.set(1, .8, .6);   // наколенники
+    mk(body, new THREE.CapsuleGeometry(.055, .14, 4, 10).rotateX(Math.PI / 2), boot, s * .105, .07, -.04);
   }
-  mk(body, new THREE.BoxGeometry(.36, .2, .22), cam, 0, .92, 0);
-  mk(body, new THREE.BoxGeometry(.4, .5, .26), vest, 0, 1.25, 0);
-  for (let i = 0; i < 3; i++) mk(body, new THREE.BoxGeometry(.08, .14, .06), vest, -.12 + i * .12, 1.15, -.15);
-  mk(body, new THREE.BoxGeometry(.3, .35, .16), std(0x4a4f36, .9, 0), 0, 1.25, .2);   // рюкзак
-  mk(body, new THREE.CylinderGeometry(.06, .07, .1, 8), skin, 0, 1.56, 0);
-  mk(body, new THREE.SphereGeometry(.105, 12, 10), skin, 0, 1.68, 0);
-  mk(body, new THREE.SphereGeometry(.13, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), helm, 0, 1.72, 0);
-  mk(body, new THREE.BoxGeometry(.16, .04, .02), std(0x222222, .3, .5), 0, 1.69, -.1);   // очки
-  // руки и автомат — повернуть по тангажу прицеливания
+  // таз и торс
+  cap(.14, .12, cloth, 0, .98, 0, 0, 0, Math.PI / 2).scale.set(1, 1, .75);
+  const torso = cap(.165, .3, cloth, 0, 1.28, 0); torso.scale.set(1.05, 1, .72);
+  // бронежилет с подсумками
+  const vest = new THREE.Shape(); vest.moveTo(-.17, -.2); vest.lineTo(.17, -.2); vest.quadraticCurveTo(.2, .1, .14, .24); vest.lineTo(-.14, .24); vest.quadraticCurveTo(-.2, .1, -.17, -.2);
+  const vg = new THREE.ExtrudeGeometry(vest, { depth: .26, bevelEnabled: true, bevelThickness: .03, bevelSize: .03, bevelSegments: 3 }).translate(0, 0, -.13);
+  mk(body, vg, vestM, 0, 1.28, 0);
+  for (let i = 0; i < 3; i++) mk(body, new THREE.CapsuleGeometry(.035, .06, 4, 8), vestM, -.1 + i * .1, 1.14, -.17);
+  if (police) { const lab = new THREE.Mesh(new THREE.PlaneGeometry(.26, .06), new THREE.MeshBasicMaterial({ map: canvasTex(128, 32, (x, w, h) => { x.fillStyle = '#111827'; x.fillRect(0, 0, w, h); x.fillStyle = '#e8e8e8'; x.font = 'bold 22px sans-serif'; x.textAlign = 'center'; x.fillText('ПОЛИЦИЯ', w / 2, 24); }) })); lab.position.set(0, 1.36, .19); body.add(lab); }
+  mk(body, new THREE.CapsuleGeometry(.12, .16, 4, 10), std(army ? 0x4a4f36 : 0x1a1d22, .9, 0), 0, 1.3, .19).scale.set(1.1, 1, .6);   // рюкзак
+  // шея, голова, шлем
+  cap(.05, .05, terror ? cloth : skin, 0, 1.57, 0);
+  const head = mk(body, new THREE.SphereGeometry(.1, 16, 12), terror ? std(0x18181a, .95, 0) : skin, 0, 1.68, 0); head.scale.set(.92, 1.05, 1);
+  if (terror) { mk(body, new THREE.BoxGeometry(.13, .03, .02), std(0xc49478, .65, 0), 0, 1.7, -.095); }   // прорезь балаклавы
+  else {
+    mk(body, new THREE.SphereGeometry(.122, 16, 10, 0, Math.PI * 2, 0, Math.PI * .55), helmM, 0, 1.7, 0).scale.set(1, .95, 1.06);
+    if (police) mk(body, new THREE.SphereGeometry(.125, 14, 8, -Math.PI * .7, Math.PI * .4, Math.PI * .35, Math.PI * .3), new THREE.MeshStandardMaterial({ color: 0x223344, roughness: .05, metalness: .5, transparent: true, opacity: .55 }), 0, 1.68, -.01);
+    else mk(body, new THREE.BoxGeometry(.15, .035, .02), std(0x222222, .3, .5), 0, 1.69, -.1);
+  }
+  // руки держат автомат
   const arms = new THREE.Group(); arms.position.set(0, 1.42, 0); body.add(arms); g.userData.arms = arms;
-  mk(arms, new THREE.CylinderGeometry(.05, .045, .42, 8), cam, .17, -.05, -.14, -1.2, 0, .3);
-  mk(arms, new THREE.CylinderGeometry(.05, .045, .45, 8), cam, -.12, -.06, -.28, -1.35, 0, -.4);
-  const ak = new THREE.Group(); ak.position.set(.06, -.02, -.25); arms.add(ak);
-  mk(ak, new THREE.BoxGeometry(.05, .07, .3), black, 0, 0, .0); mk(ak, new THREE.BoxGeometry(.055, .06, .2), std(0x5a2618, .55, 0), 0, -.005, -.24);
-  mk(ak, new THREE.CylinderGeometry(.012, .012, .3, 6).rotateX(Math.PI / 2), black, 0, .01, -.46); mk(ak, new THREE.BoxGeometry(.04, .17, .05), std(0x7a3214, .5, 0), 0, -.1, -.06, .3);
-  mk(ak, new THREE.BoxGeometry(.045, .07, .28), std(0x6a3518, .5, 0), 0, -.02, .28);
-  const muzzle = new THREE.Object3D(); muzzle.position.set(0, .01, -.62); ak.add(muzzle); g.userData.muzzle = muzzle;
+  cap(.05, .2, cloth, .19, -.08, -.06, -.5, 0, .25, arms); cap(.045, .2, cloth, .14, -.12, -.24, -1.45, 0, .5, arms);
+  cap(.05, .2, cloth, -.18, -.06, -.08, -.7, 0, -.35, arms); cap(.045, .22, cloth, -.08, -.08, -.32, -1.5, 0, -.6, arms);
+  mk(arms, new THREE.SphereGeometry(.04, 8, 6), glove, .08, -.12, -.33); mk(arms, new THREE.SphereGeometry(.04, 8, 6), glove, -.01, -.06, -.45);
+  const ak = new THREE.Group(); ak.position.set(.05, -.06, -.28); arms.add(ak);
+  mk(ak, new THREE.BoxGeometry(.045, .065, .28), metal, 0, 0, 0); mk(ak, new THREE.CylinderGeometry(.011, .011, .32, 8).rotateX(Math.PI / 2), metal, 0, .012, -.3);
+  mk(ak, new THREE.CylinderGeometry(.017, .017, .06, 10).rotateX(Math.PI / 2), metal, 0, .012, -.47);
+  mk(ak, new THREE.BoxGeometry(.05, .05, .18), terror ? metal : wood, 0, -.004, -.2);
+  const mag = new THREE.Shape(); mag.moveTo(-.022, 0); mag.lineTo(.024, 0); mag.quadraticCurveTo(.03, -.1, .085, -.17); mag.lineTo(.045, -.19); mag.quadraticCurveTo(-.015, -.12, -.022, 0);
+  mk(ak, new THREE.ExtrudeGeometry(mag, { depth: .026, bevelEnabled: false }).translate(0, 0, -.013).rotateY(Math.PI / 2), std(0x6a2c12, .5, 0), 0, -.03, -.05);
+  mk(ak, new THREE.BoxGeometry(.04, .045, .24), terror ? metal : wood, 0, -.02, .24);
+  const muzzle = new THREE.Object3D(); muzzle.position.set(0, .012, -.5); ak.add(muzzle); g.userData.muzzle = muzzle;
+  if (shield) {   // баллистический щит штурмовой группы со смотровым окном
+    const sh = new THREE.Shape(); sh.moveTo(-.28, 0); sh.lineTo(.28, 0); sh.lineTo(.28, .95); sh.quadraticCurveTo(.28, 1.05, .18, 1.08); sh.lineTo(-.18, 1.08); sh.quadraticCurveTo(-.28, 1.05, -.28, .95); sh.lineTo(-.28, 0);
+    const hole = new THREE.Path(); hole.moveTo(-.12, .78); hole.lineTo(.12, .78); hole.lineTo(.12, .86); hole.lineTo(-.12, .86); hole.lineTo(-.12, .78); sh.holes.push(hole);
+    const sm = mk(body, new THREE.ExtrudeGeometry(sh, { depth: .03, bevelEnabled: true, bevelThickness: .01, bevelSize: .01, bevelSegments: 2 }), std(0x1a1d22, .5, .3), -.05, .45, -.42); sm.rotation.y = .15;
+    const lab = new THREE.Mesh(new THREE.PlaneGeometry(.4, .08), new THREE.MeshBasicMaterial({ map: canvasTex(128, 26, (x, w, h) => { x.fillStyle = '#1a1d22'; x.fillRect(0, 0, w, h); x.fillStyle = '#f0f0f0'; x.font = 'bold 19px sans-serif'; x.textAlign = 'center'; x.fillText('ПОЛИЦИЯ', w / 2, 20); }) }));
+    lab.position.set(0, .55, -.015); lab.rotation.y = Math.PI; sm.add(lab);
+  }
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
 }
 
