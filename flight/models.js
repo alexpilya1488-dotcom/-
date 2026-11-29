@@ -412,8 +412,10 @@ function fixCar(g) { // арки «за пределами» (z = 9) у стёк
 }
 
 // ---------- солдат с автоматом (поворачивается всем телом, руки держат АК) ----------
-export function buildSoldier(g) {
-  const cam = std(0x5c6142, .9, 0, { map: camoTex }), vest = std(0x3f442e, .85, .05), skin = std(0xc89a7a, .7, 0), boot = std(0x1b1b1b, .8, .1), helm = std(0x4a5236, .6, .1), black = std(0x141414, .5, .5);
+export function buildSoldier(g, kind = 'army') {
+  // army — камуфляж; terror — тёмная одежда и балаклава; police — тёмно-синяя форма
+  const K = { army: [0x5c6142, 0x3f442e, 0x4a5236, true], terror: [0x2a2a2c, 0x1f2022, 0x161616, false], police: [0x1f2b44, 0x151c2c, 0x18203a, true] }[kind];
+  const cam = std(K[3] && kind === 'army' ? 0x5c6142 : K[0], .9, 0, K[3] && kind === 'army' ? { map: camoTex } : {}), vest = std(K[1], .85, .05), skin = std(kind === 'terror' ? 0x1a1a1a : 0xc89a7a, .7, 0), boot = std(0x1b1b1b, .8, .1), helm = std(K[2], .6, .1), black = std(0x141414, .5, .5);
   camoTex.repeat?.set(1, 1);
   const body = new THREE.Group(); g.add(body); g.userData.body = body;
   for (const s of [-1, 1]) {

@@ -378,7 +378,7 @@ function startOp() {
 function launchIC() {
   if (OP.stock <= 0) { flashWarn('Перехватчики закончились', true); return; }
   if (IC.dead > 0) return;
-  OP.stock--; Object.assign(IC, { endWhy: '', on: true, link: OP.link, motor: 0, bat: 1, t: 0, sig: 1, lostT: 0, dead: 0, fail: false, cableLen: 0, broken: false, landed: true, inJam: false });
+  OP.stock--; Object.assign(IC, { hp: 3, endWhy: '', on: true, link: OP.link, motor: 0, bat: 1, t: 0, sig: 1, lostT: 0, dead: 0, fail: false, cableLen: 0, broken: false, landed: true, inJam: false });
   IC.pos.copy(OP.pad).y += .06; IC.vel.set(0, 0, 0); IC.w.set(0, 0, 0); IC.heading = look.yaw; IC.q.setFromAxisAngle(Y, IC.heading); IC.held = { t: 0, r: 0, p: 0, y: 0 };
   IC.mesh.getObjectByName('ant').visible = IC.link === 'radio'; IC.mesh.getObjectByName('spool').visible = IC.link === 'fiber';
   clearCable(); if (IC.link === 'fiber') cable.pts.push({ p: OP.ant.clone(), vy: 0, rest: true }, { p: IC.pos.clone(), vy: 0, rest: true });
@@ -394,6 +394,7 @@ function finishFlight() {
 }
 function icDetonate() {
   if (!IC.on || IC.dead > 0) return;
+  if (mode === 'swat') { explosion(IC.pos.clone(), 1.3); const k = swatBlast(IC.pos.clone(), 1.25); endFlight(k ? `Поражено целей: ${k}` : 'Подрыв: цели не поражены'); return; }
   explosion(IC.pos.clone(), .7); let hit = false;
   for (const d of drones) if (!d.dead && d.pos.distanceTo(IC.pos) < d.r + 7) { hitDrone(d, 99, IC.pos); hit = true; }
   endFlight(hit ? 'Цель поражена' : 'Подрыв: мимо');
@@ -454,10 +455,15 @@ function icPhysics(dt, c) {
   const roofY = onRoof(IC.pos) ? OP.b.h + .05 : null, floor = roofY ?? 0;
   if (IC.pos.y <= floor + .05) {
     const sp = IC.vel.length(); IC.pos.y = floor + .05;
-    if (sp > 7 || _up.y < .5) { explosion(IC.pos.clone(), .5); endFlight('Перехватчик разбит'); return; }
+    if (sp > 7 || _up.y < .5) { if (mode === 'swat') { icDetonate(); return; } explosion(IC.pos.clone(), .5); endFlight('Перехватчик разбит'); return; }
     IC.vel.multiplyScalar(.2); IC.vel.y = Math.max(0, IC.vel.y); IC.landed = thrust < m * 9.81 * 1.02;
   } else IC.landed = false;
   const b = hitBuilding(IC.pos); if (b && !(roofY !== null)) { IC.pos.copy(p0); explosion(IC.pos.clone(), .5); endFlight('Удар о здание'); return; }
+  if (mode === 'swat') {   // удар о стену — подрыв; стекло разбивается, дрон влетает внутрь
+    const hh = houseHit(IC.pos);
+    if (hh) { if (hh.kind === 'glass') { breakGlass(hh.t, p0); IC.vel.multiplyScalar(.8); } else { IC.pos.copy(p0); icDetonate(); return; } }
+    for (const T of SWT.terr) if (T.alive && T.mesh.position.clone().setY(T.mesh.position.y + 1).distanceToSquared(IC.pos) < 1.6) { icDetonate(); return; }
+  }
   // таран: боевая часть с неконтактным взрывателем
   for (const d of drones) if (!d.dead && d.pos.distanceToSquared(IC.pos) < (d.r + 1.6) ** 2) { icDetonate(); return; }
 }
@@ -474,7 +480,7 @@ function drawOSD() {
   if (radio) { o2.save(); o2.globalCompositeOperation = 'saturation'; o2.globalAlpha = Math.min(1, bad * 1.4); o2.fillStyle = '#808080'; o2.fillRect(0, 0, SW, SH); o2.restore(); }
   const na = IC.dead > 0 || IC.fail && radio ? 1 : radio ? .05 + bad * .9 : .0;
   if (na > 0) { o2.save(); o2.globalAlpha = na; o2.imageSmoothingEnabled = false; o2.drawImage(noiseCv[(Math.random() * 3) | 0], Math.random() * -40, Math.random() * -30, SW + 60, SH + 40); o2.restore(); }
-  if (IC.dead > 0) { o2.fillStyle = '#fff'; o2.font = '800 22px "JetBrains Mono", monospace'; o2.textAlign = 'center'; o2.fillText(IC.endWhy === 'Цель поражена' ? 'ЦЕЛЬ ПОРАЖЕНА' : 'НЕТ СИГНАЛА', SW / 2, SH / 2); return; }
+  if (IC.dead > 0) { o2.fillStyle = '#fff'; o2.font = '800 22px "JetBrains Mono", monospace'; o2.textAlign = 'center'; o2.fillText(IC.endWhy === 'Цель поражена' || (IC.endWhy || '').startsWith('Поражено') ? 'ЦЕЛЬ ПОРАЖЕНА' : (IC.endWhy || '').startsWith('Подрыв') ? 'ПОДРЫВ' : 'НЕТ СИГНАЛА', SW / 2, SH / 2); return; }
   // авиагоризонт и прицельная метка
   const cx = SW / 2, cy = SH / 2; _eu.setFromQuaternion(IC.q, 'YXZ');
   const pxd = SH / 2 / Math.tan(camera.fov * _D2R / 2), hy = cy + Math.tan(_eu.x + 26 * _D2R) * pxd;
@@ -583,6 +589,260 @@ function drawRaidOSD() {
   out(`АКБ ${Math.round(RD.bat * 100)}%`, 14, T); out(`ГАЗ ${Math.round(stickThr() * 100)}%`, 14, T + 18); out(`запас ${RD.stock}`, 14, T + 36); out(`⌂ ${(RD.pos.distanceTo(RS.start) / 1000).toFixed(1)} км`, RX, RY + 36, 'right');
   out(RD.stab ? 'СТАБ' : 'РУЧН', cx, 64, 'center');
   if (RD.stall && (performance.now() / 300 | 0) % 2) { o2.font = '800 16px "JetBrains Mono", monospace'; out('СВАЛИВАНИЕ', cx, cy + 60, 'center', '#ff5a4a'); }
+}
+
+// ---------- режим «Спецоперация»: посёлок с вооружёнными террористами, ударные БПЛА полиции, разрушаемость ----------
+const SWT = { g: new THREE.Group(), houses: [], tiles: [], terr: [], cars: [], trees: [], fences: [], fires: [], police: [], lights: [], mission: 0, nextT: 0, done: false, C: new V3(), collapse: [] };
+scene.add(SWT.g);
+const HW = 10, HD = 7.5, TILE = 1.25, WTH = .3, ROWS = [[0, .9], [.9, 2.0], [2.9, .9], [3.8, 2.0]], RH = 2.3, TOP = 5.8;
+const swMats = {
+  wall: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9, metalness: 0 }),
+  frame: new THREE.MeshStandardMaterial({ color: 0xece9e2, roughness: .6, metalness: .05 }),
+  glass: new THREE.MeshStandardMaterial({ color: 0x18283a, roughness: .04, metalness: .7, envMapIntensity: 1.6 }),
+  roof: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .55, metalness: .35 }),
+  slab: new THREE.MeshStandardMaterial({ color: 0x9a968e, roughness: .95 }),
+  debris: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .95 }),
+  wood: new THREE.MeshStandardMaterial({ color: 0x7a5a38, roughness: .9 }),
+  bark: new THREE.MeshStandardMaterial({ color: 0x4a3a2a, roughness: 1 }),
+  leaf: new THREE.MeshStandardMaterial({ color: 0x3f6a2c, roughness: .9, flatShading: true })
+};
+const nonIdx = g => g.toNonIndexed();
+const swGeo = {
+  short: new THREE.BoxGeometry(TILE, .9, WTH), tall: new THREE.BoxGeometry(TILE, 2.0, WTH),
+  frame: mergeGeometries([new THREE.BoxGeometry(TILE, .25, WTH).translate(0, 1 - .125, 0), new THREE.BoxGeometry(TILE, .1, WTH + .06).translate(0, -1 + .05, 0), new THREE.BoxGeometry(.22, 2, WTH).translate(-TILE / 2 + .11, 0, 0), new THREE.BoxGeometry(.22, 2, WTH).translate(TILE / 2 - .11, 0, 0), new THREE.BoxGeometry(.05, 1.65, .06).translate(0, -.05, 0)].map(nonIdx)),
+  glass: new THREE.BoxGeometry(TILE - .44, 1.65, .03).translate(0, -.05, 0),
+  roof: new THREE.BoxGeometry(TILE, .12, Math.hypot(HD / 2 + .45, RH) / 3 + .02)
+};
+const CAP = { short: 420, tall: 420, frame: 220, glass: 220, roof: 320, debris: 900 };
+const swIM = {};
+for (const k of ['short', 'tall', 'frame', 'glass', 'roof']) { const m = new THREE.InstancedMesh(swGeo[k], k === 'frame' ? swMats.frame : k === 'glass' ? swMats.glass : k === 'roof' ? swMats.roof : swMats.wall, CAP[k]); m.count = 0; m.castShadow = k !== 'glass'; m.receiveShadow = true; m.frustumCulled = false; SWT.g.add(m); swIM[k] = m; }
+const debrisIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), swMats.debris, CAP.debris); debrisIM.castShadow = true; debrisIM.receiveShadow = true; debrisIM.frustumCulled = false; SWT.g.add(debrisIM);
+const debris = []; let debrisN = 0; const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+for (let i = 0; i < CAP.debris; i++) debrisIM.setMatrixAt(i, ZERO);
+const _dc = new THREE.Color();
+function spawnDebris(p, v, size, color) {   // обломок: кирпич, штукатурка, черепица, стекло
+  const i = debrisN++ % CAP.debris; const d = debris[i] || (debris[i] = { p: new V3(), v: new V3(), q: new THREE.Quaternion(), w: new V3(), s: new V3(), rest: false });
+  d.p.copy(p); d.v.copy(v); d.q.setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6)); d.w.set(R2() * 14, R2() * 14, R2() * 14); d.s.set(size * (.6 + Math.random() * .8), size * (.4 + Math.random() * .6), size * (.6 + Math.random() * .8)); d.rest = false;
+  debrisIM.setColorAt(i, _dc.setHex(color).multiplyScalar(.75 + Math.random() * .3)); debrisIM.instanceColor.needsUpdate = true;
+}
+const _dq = new THREE.Quaternion();
+function updDebris(dt) {
+  let ch = false;
+  for (let i = 0; i < debris.length; i++) { const d = debris[i]; if (!d || d.rest) continue; ch = true;
+    d.v.y -= 9.81 * dt; d.p.addScaledVector(d.v, dt); const wl = d.w.length(); if (wl > .01) { _dq.setFromAxisAngle(_tmp.copy(d.w).divideScalar(wl), wl * dt); d.q.premultiply(_dq); }
+    const fl = d.s.y / 2; if (d.p.y < fl) { d.p.y = fl; d.v.y *= -.22; d.v.x *= .55; d.v.z *= .55; d.w.multiplyScalar(.5); if (d.v.lengthSq() < .25) d.rest = true; }
+    debrisIM.setMatrixAt(i, _m4.compose(d.p, d.q, d.s)); }
+  if (ch) debrisIM.instanceMatrix.needsUpdate = true;
+}
+// ---------- дом из плиток: каждая стена, окно и черепица разрушаются отдельно ----------
+function addHouse(lx, lz, yaw, color, roofColor) {
+  const C = SWT.C, h = { pos: new V3(C.x + lx, 0, C.z + lz), yaw, m: new THREE.Matrix4(), inv: new THREE.Matrix4(), grid: {}, roof: {}, stat: new THREE.Group(), dead: 0, total: 0, collapsed: false, color };
+  h.m.compose(h.pos, new THREE.Quaternion().setFromAxisAngle(Y, yaw), _s1); h.inv.copy(h.m).invert();
+  const sides = { front: { n: 8, yaw: 0 }, back: { n: 8, yaw: Math.PI }, left: { n: 6, yaw: Math.PI / 2 }, right: { n: 6, yaw: -Math.PI / 2 } };
+  const lpos = (side, c) => side === 'front' ? [-HW / 2 + TILE * (c + .5), -HD / 2 + WTH / 2] : side === 'back' ? [HW / 2 - TILE * (c + .5), HD / 2 - WTH / 2] : side === 'left' ? [-HW / 2 + WTH / 2, HD / 2 - TILE * (c + .5)] : [HW / 2 - WTH / 2, -HD / 2 + TILE * (c + .5)];
+  for (const [side, sd] of Object.entries(sides)) { h.grid[side] = [];
+    for (let r = 0; r < 4; r++) { h.grid[side][r] = [];
+      for (let c = 0; c < sd.n; c++) {
+        const [x, z] = lpos(side, c), tall = r % 2 === 1, door = side === 'front' && c === 3 && r < 2;
+        const win = tall && !door && (sd.n === 8 ? c % 2 === 1 : (c === 1 || c === 4));
+        const lm = new THREE.Matrix4().compose(new V3(x, ROWS[r][0] + ROWS[r][1] / 2, z), new THREE.Quaternion().setFromAxisAngle(Y, sd.yaw), _s1), wm = h.m.clone().multiply(lm);
+        const t = { h, side, r, c, win, door, alive: true, glass: win, wm, center: new V3().setFromMatrixPosition(wm), out: new V3(0, 0, -1).applyQuaternion(new THREE.Quaternion().setFromAxisAngle(Y, sd.yaw + yaw)), lx: x, lz: z };
+        if (win) { t.fi = swIM.frame.count++; t.gi = swIM.glass.count++; swIM.frame.setMatrixAt(t.fi, wm); swIM.glass.setMatrixAt(t.gi, wm); }
+        else { t.mk = tall ? 'tall' : 'short'; t.wi = swIM[t.mk].count++; swIM[t.mk].setMatrixAt(t.wi, wm); swIM[t.mk].setColorAt(t.wi, _dc.setHex(door ? 0x5a3a22 : color).multiplyScalar(.92 + Math.random() * .12)); }
+        h.grid[side][r][c] = t; SWT.tiles.push(t); h.total++;
+      } } }
+  // скатная крыша из черепицы
+  const run = HD / 2 + .45, sl = Math.hypot(run, RH), a = Math.atan2(RH, run);
+  for (const s of [-1, 1]) { h.roof[s] = [];
+    for (let r = 0; r < 3; r++) { h.roof[s][r] = [];
+      for (let c = 0; c < 8; c++) { const tt = (r + .5) / 3;
+        const lm = new THREE.Matrix4().compose(new V3(-HW / 2 - .2 + (HW + .4) / 8 * (c + .5), TOP + RH * tt + .06, s * run * (1 - tt)), new THREE.Quaternion().setFromEuler(new THREE.Euler(s < 0 ? -a : a, 0, 0)), new V3((HW + .4) / 8 / TILE, 1, 1)), wm = h.m.clone().multiply(lm);
+        const t = { h, roofT: true, s, r, c, alive: true, wm, center: new V3().setFromMatrixPosition(wm), ri: swIM.roof.count++ };
+        swIM.roof.setMatrixAt(t.ri, wm); swIM.roof.setColorAt(t.ri, _dc.setHex(roofColor).multiplyScalar(.9 + Math.random() * .15)); h.roof[s][r][c] = t; SWT.tiles.push(t); h.total++;
+      } } }
+  // перекрытия, фронтоны, мебель
+  const st = h.stat; st.position.copy(h.pos); st.rotation.y = yaw; SWT.g.add(st);
+  const box = (w, hh, d, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, hh, d), mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; st.add(m); return m; };
+  h.slab = box(HW - .1, .22, HD - .1, 0, 2.9, 0, swMats.slab); box(HW + .2, .2, HD + .2, 0, .1, 0, swMats.slab); box(HW - .1, .2, HD - .1, 0, TOP + .1, 0, swMats.slab);
+  const gab = new THREE.Shape(); gab.moveTo(-run + .45, 0); gab.lineTo(run - .45, 0); gab.lineTo(0, RH - .1); gab.lineTo(-run + .45, 0);
+  for (const s of [-1, 1]) { const m = new THREE.Mesh(new THREE.ExtrudeGeometry(gab, { depth: WTH, bevelEnabled: false }).rotateY(Math.PI / 2), new THREE.MeshStandardMaterial({ color, roughness: .9 })); m.position.set(s * (HW / 2) - (s > 0 ? WTH : 0), TOP, 0); m.castShadow = true; st.add(m); }
+  const furn = new THREE.MeshStandardMaterial({ color: 0x6a5040, roughness: .8 }), sofa = new THREE.MeshStandardMaterial({ color: 0x4a5a6a, roughness: 1 });
+  for (const fy of [.2, 3.01]) { box(1.6, .75, .9, -2.4, fy + .38, 1.2, furn); box(2.2, .8, .9, 2, fy + .4, 2.4, sofa); box(.5, 1.9, .9, 4.2, fy + .95, -2.6, furn); box(.06, 2.3, HD - .5, -.6, fy + 1.15, 0, new THREE.MeshStandardMaterial({ color, roughness: .9 })); }
+  SWT.houses.push(h); return h;
+}
+function tileHide(t) {   // убрать плитку из инстансов
+  if (t.roofT) swIM.roof.setMatrixAt(t.ri, ZERO), swIM.roof.instanceMatrix.needsUpdate = true;
+  else if (t.win) { swIM.frame.setMatrixAt(t.fi, ZERO); swIM.glass.setMatrixAt(t.gi, ZERO); swIM.frame.instanceMatrix.needsUpdate = swIM.glass.instanceMatrix.needsUpdate = true; }
+  else { swIM[t.mk].setMatrixAt(t.wi, ZERO); swIM[t.mk].instanceMatrix.needsUpdate = true; }
+}
+function breakGlass(t, from) {
+  if (!t.glass) return; t.glass = false; swIM.glass.setMatrixAt(t.gi, ZERO); swIM.glass.instanceMatrix.needsUpdate = true;
+  for (let i = 0; i < 7; i++) spawnDebris(t.center.clone().add(new V3(R2(), R2() * 1.2, R2())), t.out.clone().multiplyScalar(-2 - Math.random() * 3).add(from ? t.center.clone().sub(from).setLength(4) : new V3()).add(new V3(R2() * 3, Math.random() * 2, R2() * 3)), .12, 0x9fb4c8);
+  sfx.glass(t.center);
+}
+function destroyTile(t, from, force = 1) {
+  if (!t.alive) return false; t.alive = false; t.h.dead++; tileHide(t);
+  const col = t.roofT ? 0x8a3b2a : t.door ? 0x5a3a22 : t.h.color, n = t.roofT ? 3 : 5;
+  for (let i = 0; i < n; i++) { const dir = t.center.clone().sub(from || t.center.clone().add(t.out || Y)).normalize(); spawnDebris(t.center.clone().add(new V3(R2(), R2(), R2())), dir.multiplyScalar(4 + Math.random() * 9 * force).add(new V3(R2() * 4, 2 + Math.random() * 5, R2() * 4)), .25 + Math.random() * .35, col); }
+  if (t.win) breakGlass(t, from);
+  return true;
+}
+// столкновение с домами: стены, перекрытия, крыша; в выбитые окна и проломы можно влететь
+function houseHit(p) {
+  for (const h of SWT.houses) {
+    if (Math.abs(p.x - h.pos.x) > 9 || Math.abs(p.z - h.pos.z) > 9) continue;
+    const l = _tmp.copy(p).applyMatrix4(h.inv), x = l.x, y = l.y, z = l.z;
+    if (Math.abs(x) > HW / 2 + .5 || Math.abs(z) > HD / 2 + .5 || y > TOP + RH + .3 || y < 0) continue;
+    if (y < TOP) {
+      if (Math.abs(x) > HW / 2 + .02 || Math.abs(z) > HD / 2 + .02) continue;
+      if (Math.abs(y - 2.9) < .13 && !h.collapsed) return { h, kind: 'slab' };
+      const row = y < .9 ? 0 : y < 2.9 ? 1 : y < 3.8 ? 2 : 3, rb = ROWS[row][0];
+      let side = null, c = 0, u = 0;
+      if (z < -HD / 2 + WTH) { side = 'front'; c = Math.floor((x + HW / 2) / TILE); u = x - (-HW / 2 + TILE * (c + .5)); }
+      else if (z > HD / 2 - WTH) { side = 'back'; c = Math.floor((HW / 2 - x) / TILE); u = (HW / 2 - TILE * (c + .5)) - x; }
+      else if (x < -HW / 2 + WTH) { side = 'left'; c = Math.floor((HD / 2 - z) / TILE); u = (HD / 2 - TILE * (c + .5)) - z; }
+      else if (x > HW / 2 - WTH) { side = 'right'; c = Math.floor((z + HD / 2) / TILE); u = z - (-HD / 2 + TILE * (c + .5)); }
+      if (!side) continue;
+      const t = h.grid[side][row]?.[clamp(c, 0, h.grid[side][row].length - 1)]; if (!t || !t.alive) continue;
+      if (t.win) { const v = y - rb; if (Math.abs(u) < TILE / 2 - .22 && v > .12 && v < 1.72) { if (t.glass) return { h, kind: 'glass', t }; continue; } }
+      return { h, kind: 'wall', t };
+    }
+    const run = HD / 2 + .45, rh = TOP + RH * (1 - Math.abs(z) / run);
+    if (Math.abs(x) < HW / 2 + .2 && Math.abs(z) < run && y < rh + .12) {
+      if (y > rh - .35) { const s = z < 0 ? -1 : 1, r = clamp(Math.floor((1 - Math.abs(z) / run) * 3), 0, 2), c = clamp(Math.floor((x + HW / 2 + .2) / ((HW + .4) / 8)), 0, 7), t = h.roof[s][r][c]; if (t.alive) return { h, kind: 'wall', t }; }
+      if (Math.abs(x) > HW / 2 - WTH && !h.collapsed) return { h, kind: 'wall' };
+    }
+  }
+  return null;
+}
+function shielded(a, b) { const d = a.distanceTo(b), n = Math.ceil(d / .45); for (let i = 1; i < n; i++) { const h = houseHit(new V3().lerpVectors(a, b, i / n)); if (h && (h.kind === 'wall' || h.kind === 'slab')) return true; } return false; }
+// взрыв боевой части: проломы, стёкла, черепица, обрушение, пожар, машины, деревья, заборы, люди
+function swatBlast(p, k = 1) {
+  let broke = 0, kills = 0;
+  const inside = SWT.houses.filter(h => { const l = p.clone().applyMatrix4(h.inv); return Math.abs(l.x) < HW / 2 && Math.abs(l.z) < HD / 2 && l.y < TOP + RH; });   // в замкнутом объёме ударная волна сильнее
+  for (const t of SWT.tiles) { if (!t.alive) continue; const d = t.center.distanceTo(p), R = 3.4 * k * (inside.includes(t.h) ? 1.55 : 1);
+    if (inside.includes(t.h) && t.win && t.glass) breakGlass(t, p);
+    if (d < R && Math.random() < 1.15 - (d / R) ** 2) { if (destroyTile(t, p, k)) broke++; }
+    else if (t.win && t.glass && d < 3.4 * k * 2.6) breakGlass(t, p); }
+  for (const h of SWT.houses) { if (!h.collapsed && h.dead > h.total * .3) startCollapse(h); }
+  if (broke >= 3) SWT.fires.push({ p: p.clone(), t: 35 + Math.random() * 25, acc: 0 });
+  for (const T of SWT.terr) { if (!T.alive) continue; const tp = T.mesh.position.clone().add(new V3(0, 1.1, 0)), d = tp.distanceTo(p);
+    if (d < (shielded(p, tp) ? 2.3 : 6.2) * k) { killTerr(T, p); kills++; } }
+  for (const c of SWT.cars) if (!c.wreck && c.mesh.position.distanceTo(p) < 7.5 * k) wreckCar(c, p);
+  for (const tr of SWT.trees) { const d = tr.g.position.distanceTo(p.clone().setY(0)); if (d < 2.4 * k && !tr.gone) shatterTree(tr, p); else if (d < 7 * k && !tr.fall) { tr.fall = 0.001; tr.axis = new V3().subVectors(tr.g.position, p).setY(0).normalize().cross(Y).negate(); } }
+  for (const f of SWT.fences) if (f.mesh.visible && f.mesh.position.distanceTo(p) < 4.5 * k) { f.mesh.visible = false; for (let i = 0; i < 6; i++) spawnDebris(f.mesh.position.clone().add(new V3(R2() * 2, .6, R2() * 2)), new V3().subVectors(f.mesh.position, p).setY(0).setLength(6 + Math.random() * 6).add(new V3(0, 3 + Math.random() * 4, 0)), .35, 0x7a5a38); }
+  return kills;
+}
+function startCollapse(h) {   // обрушение: верхние ряды и крыша падают каскадом
+  h.collapsed = true; h.slab.visible = false; const list = SWT.tiles.filter(t => t.h === h && t.alive).sort((a, b) => b.center.y - a.center.y);
+  list.forEach((t, i) => SWT.collapse.push({ t, at: i * .02 + Math.random() * .3 }));
+  for (const T of SWT.terr) if (T.alive && T.h === h) killTerr(T, h.pos.clone().setY(3));
+  for (let i = 0; i < 16; i++) fx('dust', h.pos.clone().add(new V3(R2() * 12, 1 + Math.random() * 4, R2() * 10)), 7, 6, new V3(R2() * 4, 1.5, R2() * 4), 0xa89a86);
+  h.stat.children.forEach(o => { if (o.geometry?.type === 'ExtrudeGeometry') o.visible = false; });
+  SWT.fires.push({ p: h.pos.clone().setY(1.5), t: 60, acc: 0, big: true }); sfx.collapse(h.pos);
+}
+function killTerr(T, from) { T.alive = false; T.fallT = 0; T.fallDir = Math.atan2(T.mesh.position.x - from.x, T.mesh.position.z - from.z); score += 300; hud(); }
+function wreckCar(c, p) {
+  c.wreck = true; c.mesh.material.color.set(0x1b1714); c.mesh.material.roughness = 1; c.mesh.material.metalness = .15;
+  c.vy = 4 + Math.random() * 3; c.spin = new V3(R2() * 2, R2() * 1.5, R2() * 2); c.boomT = 1 + Math.random() * 2;
+  SWT.fires.push({ p: c.mesh.position.clone().setY(1), t: 30 + Math.random() * 20, acc: 0 });
+  for (let i = 0; i < 8; i++) spawnDebris(c.mesh.position.clone().setY(1), new V3().subVectors(c.mesh.position, p).setY(0).setLength(5 + Math.random() * 8).add(new V3(R2() * 4, 4 + Math.random() * 5, R2() * 4)), .3, i < 3 ? 0x9fb4c8 : c.col);
+}
+function shatterTree(tr, p) { tr.gone = true; tr.g.visible = false; for (let i = 0; i < 10; i++) spawnDebris(tr.g.position.clone().add(new V3(R2(), 1 + Math.random() * 4, R2())), new V3().subVectors(tr.g.position, p).setY(0).setLength(4 + Math.random() * 8).add(new V3(R2() * 3, 3 + Math.random() * 5, R2() * 3)), .4, i < 4 ? 0x4a3a2a : 0x3f6a2c); }
+function swatTree(x, z) {
+  const g = new THREE.Group(); g.position.set(SWT.C.x + x, 0, SWT.C.z + z); const hgt = 4 + Math.random() * 2.5;
+  const tr = new THREE.Mesh(new THREE.CylinderGeometry(.14, .26, hgt, 8).translate(0, hgt / 2, 0), swMats.bark); tr.castShadow = true; g.add(tr);
+  for (let i = 0; i < 4; i++) { const c = new THREE.Mesh(new THREE.IcosahedronGeometry(1.3 + Math.random() * 1.1, 1), swMats.leaf); c.position.set(R2() * 1.6, hgt - .3 + Math.random() * 1.6, R2() * 1.6); c.castShadow = true; g.add(c); }
+  g.rotation.y = Math.random() * 6; SWT.g.add(g); SWT.trees.push({ g, fall: 0, gone: false });
+}
+function swatFence(x, z, yaw, len) {
+  const parts = [new THREE.BoxGeometry(len, .08, .05).translate(0, .45, 0), new THREE.BoxGeometry(len, .08, .05).translate(0, 1.05, 0)];
+  for (let i = 0; i <= len / .18; i++) parts.push(new THREE.BoxGeometry(.09, 1.35, .025).translate(-len / 2 + i * .18, .68, .04));
+  const m = new THREE.Mesh(mergeGeometries(parts.map(nonIdx)), swMats.wood); m.position.set(SWT.C.x + x, 0, SWT.C.z + z); m.rotation.y = yaw; m.castShadow = true; SWT.g.add(m); SWT.fences.push({ mesh: m });
+}
+let swCarG = null;
+function swatCar(x, z, yaw, col, kind = 'sedan', police = false) {
+  swCarG = swCarG || carGeometries();
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, color: col, roughness: .3, metalness: .55, envMapIntensity: 1.1 });
+  const m = new THREE.Mesh(swCarG[kind], mat); m.position.set(SWT.C.x + x, 0, SWT.C.z + z); m.rotation.y = yaw; m.castShadow = true; m.receiveShadow = true; SWT.g.add(m);
+  const c = { mesh: m, col, wreck: false, vy: 0 };
+  if (police) {   // полицейская: синяя полоса, «люстра» с мигалками
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.72, .16, 3.2), new THREE.MeshStandardMaterial({ color: 0x1846b8, roughness: .4 })); stripe.position.set(0, .78, 0); m.add(stripe);
+    const bar = new THREE.Group(); bar.position.set(0, 1.47, -.1); m.add(bar);
+    const lb = new THREE.Mesh(new THREE.BoxGeometry(.5, .1, .22), new THREE.MeshBasicMaterial({ color: new THREE.Color(.15, .35, 1).multiplyScalar(3), toneMapped: false })), lr = lb.clone(); lr.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .1, .08).multiplyScalar(3), toneMapped: false });
+    lb.position.x = -.28; lr.position.x = .28; bar.add(lb, lr); SWT.lights.push({ lb, lr, ph: Math.random() * 6 });
+  }
+  SWT.cars.push(c); return c;
+}
+function swatPerson(x, z, yaw, kind) { const g = new THREE.Group(); buildSoldier(g, kind); g.position.set(SWT.C.x + x, 0, SWT.C.z + z); g.rotation.y = yaw; SWT.g.add(g); return g; }
+function clearSwat() {
+  for (const h of SWT.houses) SWT.g.remove(h.stat);
+  for (const o of [...SWT.g.children]) if (!Object.values(swIM).includes(o) && o !== debrisIM) SWT.g.remove(o);
+  for (const k in swIM) swIM[k].count = 0; for (let i = 0; i < CAP.debris; i++) debrisIM.setMatrixAt(i, ZERO); debrisIM.instanceMatrix.needsUpdate = true; debris.length = 0; debrisN = 0;
+  Object.assign(SWT, { houses: [], tiles: [], terr: [], cars: [], trees: [], fences: [], fires: [], police: [], lights: [], collapse: [], done: false, nextT: 0 });
+}
+function startSwat(n = 1) {
+  clearSwat(); SWT.mission = n; SWT.g.visible = true;
+  SWT.C.copy(findFree(11800, -2600)); const C = SWT.C;
+  const nh = Math.min(6, 3 + n), PLASTER = [0xe8dcc4, 0xd9c2a0, 0xc9d0c2, 0xe4d2b8, 0xbfae98, 0xd6c8b6], ROOF = [0x8a3b2a, 0x5a6b4a, 0x6f7377, 0x7a2e22];
+  for (let i = 0; i < nh; i++) {   // улица вдоль X: дома по обе стороны, фасадом к улице
+    const north = i % 2 === 0, col = Math.floor(i / 2), x = -24 + col * 24 + R2() * 4, z = north ? 15 : -15;
+    addHouse(x, z, north ? 0 : Math.PI, PLASTER[(Math.random() * PLASTER.length) | 0], ROOF[(Math.random() * ROOF.length) | 0]);
+    const s = north ? 1 : -1;   // двор: забор, деревья, машина
+    swatFence(x, z - s * 7.5, 0, 9); swatFence(x - 8, z, Math.PI / 2, 13); swatFence(x + 8, z, Math.PI / 2, 13);
+    swatTree(x - 6 + R2(), z + s * 4.5); swatTree(x + 6 + R2(), z - s * 2 + R2() * 2);
+    if (Math.random() < .7) swatCar(x + 5, z - s * 5.6, Math.PI / 2 + R2() * .4, [0x2a2a2e, 0xe8e8e8, 0x8a8f96, 0x6a1a1a, 0x1e3a6a][(Math.random() * 5) | 0], Math.random() < .3 ? 'van' : 'sedan');
+  }
+  for (const h of SWT.houses) for (const t of SWT.tiles) if (t.h === h) { if (!t.roofT && !t.win && !t.door) { swIM[t.mk].setColorAt(t.wi, _dc.setHex(h.color).multiplyScalar(.9 + Math.random() * .14)); } }
+  for (const k in swIM) { swIM[k].instanceMatrix.needsUpdate = true; if (swIM[k].instanceColor) swIM[k].instanceColor.needsUpdate = true; }
+  // террористы у окон
+  const wins = SWT.tiles.filter(t => t.win).sort(() => Math.random() - .5), nT = Math.min(wins.length, 4 + n * 2);
+  for (let i = 0; i < nT; i++) { const t = wins[i], g = new THREE.Group(); buildSoldier(g, 'terror'); SWT.g.add(g);
+    const fy = t.r >= 2 ? 2.92 : .2, inward = t.out.clone().negate();
+    const T = { h: t.h, tile: t, mesh: g, alive: true, state: 'hide', t: 1 + Math.random() * 4, cool: 0, peek: t.center.clone().addScaledVector(inward, .55).setY(fy), hide: t.center.clone().addScaledVector(inward, 1.9).setY(fy), burst: 0, hp: 1 };
+    g.position.copy(T.hide); g.rotation.y = Math.atan2(-t.out.x, -t.out.z) + Math.PI; SWT.terr.push(T); }
+  // оцепление полиции: машины, бойцы, фургон с площадкой для дронов
+  const cx = -78; swatCar(cx, -6, .5, 0xf2f2f2, 'sedan', true); swatCar(cx + 3, 6, -.4, 0xf2f2f2, 'sedan', true); const van = swatCar(cx - 9, 0, Math.PI / 2, 0x1d2a44, 'van', true);
+  for (const [x, z, y] of [[cx + 2, -3, -Math.PI / 2], [cx + 2.5, 3.5, -Math.PI / 2], [cx - 2, -9, -Math.PI / 2 - .3], [cx - 1, 9, -Math.PI / 2 + .3]]) SWT.police.push(swatPerson(x, z, y, 'police'));
+  OP.b = null; OP.pad = new V3(C.x + cx - 4, .05, C.z + 2.5); OP.ant = new V3(C.x + cx - 9, 3.4, C.z); OP.jam = []; OP.wind.set(R2() * 6, 0, R2() * 6);
+  OP.stock = 6 + n; OP.link = 'radio'; OP.yaw = -Math.PI / 2;
+  player.pos.set(C.x + cx - 4, 0, C.z - 1.5); look.yaw = -Math.PI / 2; look.pitch = .05; sub = 'foot'; truck.g.visible = false; plane.visible = false;
+  if (!IC.mesh) { buildInterceptor(icProto); IC.mesh = icProto; scene.add(icProto); }
+  banner(`Спецоперация ${n}`, `${nT} вооружённых террористов в ${nh} домах · ударных БПЛА: ${OP.stock}`);
+}
+const swAlive = () => SWT.terr.filter(T => T.alive).length;
+function swatTick(dt) {
+  updDebris(dt);
+  for (const L of SWT.lights) { L.ph += dt * 9; const a = Math.sin(L.ph) > 0; L.lb.visible = a; L.lr.visible = !a; }
+  for (let i = SWT.collapse.length - 1; i >= 0; i--) { const c = SWT.collapse[i]; c.at -= dt; if (c.at <= 0) { destroyTile(c.t, c.t.h.pos.clone().setY(8), .3); SWT.collapse.splice(i, 1); } }
+  for (let i = SWT.fires.length - 1; i >= 0; i--) { const f = SWT.fires[i]; f.t -= dt; f.acc += dt; if (f.t <= 0) { SWT.fires.splice(i, 1); continue; }
+    if (f.acc > (f.big ? .12 : .22)) { f.acc = 0; fx('fire', f.p.clone().add(new V3(R2() * (f.big ? 7 : 2), Math.random() * (f.big ? 3 : 1), R2() * (f.big ? 6 : 2))), f.big ? 4 : 2.2, .8, new V3(0, 3, 0)); if (Math.random() < .6) fx('smoke', f.p.clone().add(new V3(R2() * 2, 1.5, R2() * 2)), f.big ? 7 : 4, 7, new V3(1.5, 4 + Math.random() * 2, R2()), 0x2a2725); } }
+  for (const c of SWT.cars) if (c.wreck) { if (c.vy !== 0 || c.mesh.position.y > 0) { c.vy -= 9.81 * dt; c.mesh.position.y = Math.max(0, c.mesh.position.y + c.vy * dt); c.mesh.rotation.x += c.spin.x * dt; c.mesh.rotation.z += c.spin.z * dt; if (c.mesh.position.y <= 0) { c.vy = 0; c.spin.multiplyScalar(0); } }
+    if (c.boomT > 0 && (c.boomT -= dt) <= 0) explosion(c.mesh.position.clone().setY(1), .6); }
+  for (const tr of SWT.trees) if (tr.fall > 0 && tr.fall < 1) { tr.fall = Math.min(1, tr.fall + dt * (.6 + tr.fall * 2.5)); tr.g.quaternion.setFromAxisAngle(tr.axis, tr.fall * 1.45); }
+  // террористы: прячутся, выглядывают в окна, стреляют очередями по дрону, иногда по оцеплению
+  const drone = IC.on && IC.dead <= 0 ? IC.pos : null;
+  for (const T of SWT.terr) {
+    if (!T.alive) { if (T.fallT < 1) { T.fallT = Math.min(1, T.fallT + dt * 2.5); T.mesh.rotation.set(-T.fallT * Math.PI / 2, T.fallDir, 0, 'YXZ'); T.mesh.position.y = Math.max(T.mesh.position.y - dt * 1.2, T.peek.y); } continue; }
+    if (T.h.collapsed) continue;
+    T.t -= dt; const want = T.state === 'peek' ? T.peek : T.hide; T.mesh.position.lerp(want, Math.min(1, dt * 4));
+    if (T.t <= 0) { T.state = T.state === 'peek' ? 'hide' : 'peek'; T.t = T.state === 'peek' ? 1.5 + Math.random() * 2.5 : 1.5 + Math.random() * 3.5; T.burst = 0; }
+    if (T.state !== 'peek') continue;
+    const muzzle = T.mesh.position.clone().add(new V3(0, 1.45, 0)), out = T.tile.out;
+    let target = null; if (drone && drone.distanceTo(muzzle) < 260 && drone.clone().sub(muzzle).dot(out) > 0) target = drone; else if (Math.random() < dt * .4) target = player.pos.clone().add(new V3(R2() * 14, 1 + Math.random() * 3, R2() * 14));
+    if (!target) continue;
+    const to = target.clone().sub(muzzle); T.mesh.rotation.y = Math.atan2(-to.x, -to.z); T.mesh.userData.arms.rotation.x = Math.atan2(to.y, Math.hypot(to.x, to.z));
+    T.cool -= dt; if (T.cool > 0) continue; T.cool = .1 + Math.random() * .05; T.burst++;
+    if (T.burst > 4 + Math.random() * 6) { T.cool = .8 + Math.random(); T.burst = 0; continue; }
+    const o = T.mesh.userData.muzzle.getWorldPosition(new V3()), miss = target === drone ? 1.5 + to.length() * .025 : 3;
+    shoot(o, target.clone().add(new V3(R2() * miss, R2() * miss, R2() * miss)).sub(o).normalize(), null, ALLY_AK);
+    if (Math.random() < .5) sfx.distGun(o, false);
+    if (target === drone) { const pHit = clamp(.1 * 40 / Math.max(15, to.length()), .01, .14) * (IC.vel.length() > 22 ? .35 : 1);
+      if (Math.random() < pHit) { IC.hp = (IC.hp ?? 3) - 1; IC.sig = Math.min(IC.sig, .25); flashWarn(IC.hp > 0 ? `Попадание по дрону! Прочность ${IC.hp}/3` : 'Дрон сбит', IC.hp > 0); if (IC.hp <= 0) { explosion(IC.pos.clone(), .4); endFlight('Дрон сбит из стрелкового оружия'); } } }
+  }
+  if (!SWT.done && SWT.terr.length && swAlive() === 0) { SWT.done = true; SWT.nextT = 7; score += 1000 * SWT.mission; banner('Спецоперация выполнена', `Все террористы обезврежены · +${1000 * SWT.mission}`); hud(); }
+  if (SWT.done && (SWT.nextT -= dt) <= 0 && !IC.on) startSwat(SWT.mission + 1);
+  if (!SWT.done && OP.stock <= 0 && !IC.on && swAlive() > 0) gameOver('Ударные БПЛА закончились');
 }
 
 // ---------- союзники: два МОГа с ДШК и бойцы с автоматами на крыше ----------
@@ -728,7 +988,7 @@ function renderThermal() {
 function thermalPass(c, rt) {
   const au = renderer.shadowMap.autoUpdate, fog = scene.fog, hid = [sky, sunGlow, nightFx, muzzleFlash, tracerMesh, thermal.mon, specks, cable.line, getRunwayLights(), ...FX.map(f => f.s)].filter(Boolean).filter(o => o.visible);
   renderer.shadowMap.autoUpdate = false; scene.fog = null; for (const o of hid) o.visible = false;
-  const dm = drones.filter(d => !d.dead).map(d => d.mesh), mm = missiles.map(m => m.mesh), own = [IC.mesh, RD.mesh].filter(o => o && o.visible), warmO = [...carMeshes, ...allies.map(a => a.root)];
+  const dm = drones.filter(d => !d.dead).map(d => d.mesh), mm = missiles.map(m => m.mesh), own = [IC.mesh, RD.mesh].filter(o => o && o.visible), warmO = [...carMeshes, ...allies.map(a => a.root), ...(SWT.g.visible ? [...SWT.terr.map(T => T.mesh), ...SWT.police, ...SWT.cars.filter(c => !c.wreck).map(c => c.mesh)] : [])];
   for (const o of [...dm, ...mm, ...own, ...warmO]) o.visible = false;
   scene.overrideMaterial = coldMat; const bg = scene.background; scene.background = new THREE.Color(0x050505);
   renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, c);
@@ -756,9 +1016,10 @@ function renderFlightThermal() {
 const QUALS = [
   { name: 'Низкая', pr: 1, shadow: 0, post: false },
   { name: 'Средняя', pr: 1.5, shadow: 2048, ext: 380, post: false },
-  { name: 'Высокая', pr: 2, shadow: 4096, ext: 300, post: true }
+  { name: 'Высокая', pr: 2, shadow: 4096, ext: 300, post: true },
+  { name: 'Ультра', pr: 3, shadow: 4096, ext: 170, post: true }
 ];
-let qi = clamp(+store.get('pvo-q', matchMedia('(pointer:coarse)').matches ? '1' : '2') || 0, 0, 2), composer = null, bloom = null;
+let qi = clamp(+store.get('pvo-q', matchMedia('(pointer:coarse)').matches ? '1' : '2') || 0, 0, 3), composer = null, bloom = null;
 const GradeShader = { uniforms: { tDiffuse: { value: null }, uSat: { value: 1.12 }, uCon: { value: 1.07 }, uVig: { value: .32 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float uSat, uCon, uVig; varying vec2 vUv;
@@ -822,8 +1083,10 @@ function startGame(m) {
   for (const d of drones) scene.remove(d.mesh); drones.length = 0; bullets.length = 0; columns.length = 0;
   IC.on = false; IC.mesh && (IC.mesh.visible = false); clearCable(); OP.props.visible = false;
   clearAllies(); RD.on = false; RD.dead = 0; RS.g.visible = false; if (RD.mesh) RD.mesh.visible = false;
+  SWT.g.visible = m === 'swat'; if (m !== 'swat') clearSwat();
   if (m === 'op') startOp();
   else if (m === 'raid') startRaid();
+  else if (m === 'swat') startSwat(1);
   else if (m === 'mog') {
     truck.pos.copy(findFree(-5600, 4350)); truck.yaw = Math.atan2(truck.pos.x, truck.pos.z); truck.v = 0; truck.g.visible = true;
     look.yaw = truck.yaw; look.pitch = .18; plane.visible = false;
@@ -835,7 +1098,7 @@ function startGame(m) {
     setThrottleUI(0);
   }
   for (const f of FX) scene.remove(f.s); FX.length = 0; bannerT = 0; warnT = 0; hurt = 0; $('#banner').hidden = true; $('#warn').hidden = true; W.firing = false;
-  ak.visible = false; view = 'fp'; if (m !== 'plane' && m !== 'raid') spawnAllies(); setupControls(); hud(); state = 'play'; show(null);
+  ak.visible = false; view = 'fp'; if (m !== 'plane' && m !== 'raid' && m !== 'swat') spawnAllies(); setupControls(); hud(); state = 'play'; show(null);
   audio.start(); last = performance.now(); qualityT = 0; qualityN = 0;
   tryLandscape();
 }
@@ -858,6 +1121,7 @@ function nextWave() {
   hud();
 }
 function waveTick(dt) {
+  if (mode === 'swat') { swatTick(dt); return; }
   if (upT > 0) { upT -= dt; if (upT <= 0) openUpgrade(); return; }
   if (breakT > 0) { breakT -= dt; if (breakT <= 0) nextWave(); return; }
   waveClock += dt;
@@ -929,9 +1193,9 @@ function layout() {   // позиции задаёт CSS по раскладке
   $('#weap').hidden = document.body.dataset.lay === 'flight';
 }
 function setupControls0() {
-  const pl = mode === 'plane', fp = mode === 'op' && sub === 'fpv';
+  const pl = mode === 'plane', fp = (mode === 'op' || mode === 'swat') && sub === 'fpv';
   if (mode === 'raid') { raidControls(); return; }
-  if (mode === 'op') {
+  if (mode === 'op' || mode === 'swat') {
     $('#look').hidden = fp; $('#thr').hidden = true; $('#pbtns').hidden = true; $('#joyR').hidden = !fp; $('#joyL').hidden = false;
     $('#joyL').style.left = ''; $('#joyLab').textContent = fp ? 'Газ ↕ · рыскание ↔' : 'Ходьба'; if (joyL.hold !== fp) holdThrottle(fp);
     $('#joyR .lab').textContent = 'Тангаж ↕ · крен ↔';
@@ -957,7 +1221,7 @@ function subButtons() {
     $('#bMsl').hidden = !fl; $('#bMsl').textContent = RD.stab ? 'СТАБ' : 'РУЧН'; $('#bReload').hidden = fl; fireBtn.textContent = fl ? 'ПОДРЫВ' : 'ОГОНЬ';
     $('#wName').textContent = fl ? '«Налётчик»' : WEAP.ak.name; return;
   }
-  if (mode === 'op') {
+  if (mode === 'op' || mode === 'swat') {
     const fp = sub === 'fpv';
     $('#bExit').textContent = fp ? 'Вернуться' : `Взлёт · ${OP.stock}`; $('#bExit').classList.toggle('on', !fp && OP.stock > 0);
     $('#bMsl').textContent = fp ? (IC.acro ? 'АКРО' : 'СТАБ') : (OP.link === 'fiber' ? 'Оптоволокно' : 'Радио');
@@ -981,7 +1245,7 @@ function subButtons() {
 function toggleIgla() {
   if (mode === 'plane') { launchMissile(); return; }
   if (mode === 'raid') { if (sub === 'raid') { RD.stab = !RD.stab; sfx.click(); subButtons(); } return; }
-  if (mode === 'op') { if (sub === 'fpv') { IC.acro = !IC.acro; sfx.click(); } else { OP.link = OP.link === 'fiber' ? 'radio' : 'fiber'; sfx.click(); } subButtons(); return; }
+  if (mode === 'op' || mode === 'swat') { if (sub === 'fpv') { IC.acro = !IC.acro; sfx.click(); } else { OP.link = OP.link === 'fiber' ? 'radio' : 'fiber'; sfx.click(); } subButtons(); return; }
   if (state !== 'play') return;
   if (W.weapon !== 'msl' && UP.msl <= 0) { flashWarn('Ракет нет', true); return; }
   W.weapon = W.weapon === 'msl' ? 'gun' : 'msl'; W.firing = false; fireBtn.classList.remove('on'); sfx.jump(); subButtons();
@@ -989,7 +1253,7 @@ function toggleIgla() {
 }
 function toggleExit() {
   if (mode === 'raid' && state === 'play') { sub === 'raid' ? rdEnd('Полёт прерван', true) : launchRaid(); return; }
-  if (mode === 'op' && state === 'play') { sub === 'fpv' ? endFlight('Полёт прерван', true) : launchIC(); return; }
+  if ((mode === 'op' || mode === 'swat') && state === 'play') { sub === 'fpv' ? endFlight('Полёт прерван', true) : launchIC(); return; }
   if (mode !== 'mog' || state !== 'play') return;
   if (sub === 'truck') {
     if (Math.abs(truck.v) > 4) { flashWarn('Сбросьте скорость, чтобы спрыгнуть', true); return; }
@@ -1107,7 +1371,7 @@ function updCamera(dt) {
   igla.visible = mode === 'mog' && W.weapon === 'msl' && view === 'fp' && UP.msl + (W.iglaT > 0 ? 1 : 0) > 0;
   if (igla.visible) { const k = W.iglaT > 0 ? Math.sin(Math.min(1, (3.2 - W.iglaT) / 3.2) * Math.PI) : 0, bob = sub === 'foot' ? Math.sin(player.bob * 2) * .005 : 0;
     igla.position.set(k * .12, -k * .45 + bob, k * .2); igla.rotation.set(-k * .5, 0, k * .3); iglaLamp(igla, MSL.target ? (MSL.lockT >= LOCK_TIME ? 2 : 1) : 0); }
-  if (IC.mesh) { IC.mesh.visible = mode === 'op' && (IC.on ? sub !== 'fpv' : OP.stock > 0); if (!IC.on && OP.pad) { IC.mesh.position.copy(OP.pad); IC.mesh.quaternion.setFromAxisAngle(Y, OP.yaw); } }
+  if (IC.mesh) { IC.mesh.visible = (mode === 'op' || mode === 'swat') && (IC.on ? sub !== 'fpv' : OP.stock > 0); if (!IC.on && OP.pad) { IC.mesh.position.copy(OP.pad); IC.mesh.quaternion.setFromAxisAngle(Y, OP.yaw); } }
   if (shake > 0) { camera.position.add(new V3(R2(), R2(), R2()).multiplyScalar(shake * .18)); camera.rotateZ(R2() * shake * .025); shake = Math.max(0, shake - dt * 2.4); }
   camera.updateProjectionMatrix();
   sky.position.copy(camera.position);
@@ -1266,7 +1530,7 @@ const audio = { ctx: null, master: null, out: null, verbIn: null, echoIn: null, 
     if (this.icV && mode === 'raid') { const v = this.icV, on = state === 'play' && RD.on && RD.dead <= 0;
       if (on) { this.setPos(v.p, RD.pos); const f = 70 + RD.motor * 160; for (const [o, k] of v.os) o.frequency.setTargetAtTime(f * k, t, .05); v.g.gain.setTargetAtTime(.7, t, .08); v.air.frequency.setTargetAtTime(this.airCut(RD.pos.distanceTo(me)), t, .1); } else v.g.gain.setTargetAtTime(0, t, .1);
       this.hiss.gain.setTargetAtTime(0, t, .1); } else
-    if (this.icV) { const v = this.icV, on = state === 'play' && mode === 'op' && IC.on;
+    if (this.icV) { const v = this.icV, on = state === 'play' && (mode === 'op' || mode === 'swat') && IC.on;
       if (on) { this.setPos(v.p, IC.pos); const f = v.f0 * (.7 + IC.motor * 2.2); for (const [o, k] of v.os) o.frequency.setTargetAtTime(f * k, t, .03); v.g.gain.setTargetAtTime(IC.dead > 0 ? 0 : .5, t, .05); v.air.frequency.setTargetAtTime(this.airCut(IC.pos.distanceTo(me)), t, .1); }
       else v.g.gain.setTargetAtTime(0, t, .1);
       const hs = on && sub === 'fpv' && IC.link === 'radio' ? .02 + Math.pow(clamp(1 - IC.sig, 0, 1), 1.5) * .35 + (IC.dead > 0 ? .3 : 0) : 0; this.hiss.gain.setTargetAtTime(Number.isFinite(hs) ? hs : 0, t, .05); }
@@ -1345,6 +1609,16 @@ const sfx = {
     const air = a.ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = a.airCut(d); air.connect(p);
     a.burst({ g: heavy ? 1.1 : .7, bp: heavy ? 700 : 1300, q: .8, dur: heavy ? .2 : .1, at, dest: air, echo: .5, verb: .4 }); a.tone({ f0: heavy ? 95 : 150, f1: 40, g: heavy ? .8 : .45, dur: .2, at, dest: air });
   },
+  glass(pos) {   // звон разбитого стекла
+    const a = audio; if (!a.ctx) return; const d = pos.distanceTo(camera.position), at = d / 343, p = a.panner(10); a.setPos(p, pos);
+    for (let i = 0; i < 9; i++) a.tone({ f0: 2600 + Math.random() * 4200, g: .05 + Math.random() * .05, dur: .05 + Math.random() * .12, at: at + Math.random() * .25, dest: p });
+    a.burst({ g: .5, hp: 3500, dur: .18, at, dest: p });
+  },
+  collapse(pos) {   // обрушение: долгий низкий грохот и треск
+    const a = audio; if (!a.ctx) return; const d = pos.distanceTo(camera.position), at = d / 343, p = a.panner(40); a.setPos(p, pos);
+    a.burst({ g: 1.6, lp: 380, dur: 4.5, brown: true, at, dest: p, attack: .3, verb: .8 }); a.tone({ f0: 48, f1: 26, g: 1.2, dur: 3.5, at, dest: p });
+    for (let i = 0; i < 26; i++) a.burst({ g: .25 + Math.random() * .3, bp: 600 + Math.random() * 2000, q: 1.5, dur: .04 + Math.random() * .08, at: at + .2 + Math.random() * 3.6, dest: p });
+  },
   boom(pos, big = 1) {
     const a = audio; if (!a.ctx) return; const d = pos.distanceTo(camera.position), at = Math.min(5, d / 343), k = clamp(big, .3, 2.5);
     const p = a.panner(40); a.setPos(p, pos); const air = a.ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = a.airCut(d) * .7; air.connect(p);
@@ -1418,6 +1692,9 @@ let bannerT = 0, warnT = 0;
 function banner(t, s) { const b = $('#banner'); b.replaceChildren(t, Object.assign(document.createElement('small'), { textContent: s || '' })); b.hidden = false; bannerT = 3.2; }
 function flashWarn(t, amber = false) { const w = $('#warn'); w.textContent = t; w.classList.toggle('amber', amber); w.hidden = false; warnT = 2; }
 function hud() {
+  if (mode === 'swat') { $('#l1').textContent = 'Операция'; $('#l2').textContent = 'целей'; $('#l3').textContent = 'дронов'; $('#hWave').textContent = SWT.mission; $('#hLeft').textContent = swAlive(); $('#hLeak').textContent = OP.stock + (IC.on ? '+1' : '');
+    $('#hScore').textContent = score.toLocaleString('ru-RU'); $('#hHp').style.width = Math.max(0, hp) + '%'; return; }
+  $('#l1').textContent = 'Волна'; $('#l2').textContent = 'БПЛА'; $('#l3').textContent = 'прорвалось';
   $('#hWave').textContent = wave; $('#hLeft').textContent = drones.filter(d => d.type === 'uav' && d.state === 'fly').length + queue.filter(q => q.k !== 'fpv').length;
   $('#hLeak').textContent = `${leaks}/${LEAK_MAX}`; $('#hScore').textContent = score.toLocaleString('ru-RU');
   $('#hHp').style.width = Math.max(0, hp) + '%'; $('#hHp').style.background = hp > 50 ? 'var(--ok)' : hp > 25 ? 'var(--amber)' : 'var(--red)';
@@ -1477,6 +1754,7 @@ function hudTick(dt) {
 const MODES = [
   { id: 'mog', name: 'МОГ на пикапе', text: 'Мобильная огневая группа на окраине Москвы. Крупнокалиберный пулемёт в кузове, АК-74 — если спрыгнуть. Перехватывайте БПЛА на подлёте и отбивайтесь от FPV-дронов.' },
   { id: 'op', name: 'Оператор FPV-перехватчика', text: 'Пост на крыше 16-этажки: АК-74 и FPV-перехватчики с настоящей физикой полёта. Радио — быстрее, но помехи и РЭБ; оптоволокно — без помех, но кабель 8 км. Таранте «Герани» на подлёте к городу.' },
+  { id: 'swat', name: 'Спецоперация: ударные БПЛА полиции', text: 'Вооружённые террористы засели в домах посёлка и стреляют из окон. Оператор полиции наводит ударные FPV: проломы стен, выбитые окна, обрушение домов, горящие машины. Обезвредьте всех.' },
   { id: 'raid', name: '«Налётчик» против «Гераней»', text: 'Ударный БПЛА-перехватчик самолётного типа: старт с катапульты за городом, физика крыла со сваливанием, таран и подрыв боевой части рядом с «Геранью». Запас 6 «Налётчиков», +2 за волну.' },
   { hidden: true, id: 'plane', name: 'Перехватчик', text: 'Лёгкий самолёт с курсовыми пулемётами. Взлёт с аэродрома, БПЛА заходят на Москву со всех сторон — догоняйте и сбивайте.' }
 ];
@@ -1549,6 +1827,6 @@ function loop(t) {
   truckPhysics(0, 0, 0); updCamera(.016); view = 'fp';
   $('#load').hidden = true; state = 'menu'; renderMenu(); show('menu'); checkRotate();
   requestAnimationFrame(loop);
-  if (location.search.includes('debug')) window.__g = { st, truck, player, look, drones, W, joyL, joyR, input, step: (sec, h = 1 / 60) => { for (let t = 0; t < sec; t += h) { if (sub === 'fpv') icTick(h, 0, 0, 0, 0); else if (sub === 'raid') rdTick(h, 0, 0); else if (sub === 'foot') footTick(h, 0, 0); allyTick(h); weaponTick(h); updDrones(h); updBullets(h); updCable(h); } }, get shots() { return W.shots; }, boom: (x, y, z, k) => explosion(new V3(x, y, z), k), startGame, spawnUav, spawnFpv, IC, OP, RD, RS, launchRaid, rdDetonate, allies, get allyKills() { return allyKills; }, cars, launchIC, icDetonate, cycleScope, get mag() { return W.mag; }, missiles, MSL, get UP() { return UP; }, launchMissile, toggleIgla, toggleNight, get night() { return night; }, thermal, igla, openUpgrade, get qi() { return qi; }, setQ: v => { qi = v; applyQuality(true); }, get composer() { return composer; }, scene, camera, renderer, sun, pickUpgrade, get upPool() { return upPool; }, get state() { return state; }, get sub() { return sub; }, toggleExit, get hp() { return hp; }, get score() { return score; }, setView: v => { view = v; } };
+  if (location.search.includes('debug')) window.__g = { st, truck, player, look, drones, W, joyL, joyR, input, step: (sec, h = 1 / 60) => { for (let t = 0; t < sec; t += h) { if (sub === 'fpv') icTick(h, 0, 0, 0, 0); else if (sub === 'raid') rdTick(h, 0, 0); else if (sub === 'foot') footTick(h, 0, 0); allyTick(h); if (mode === 'swat') swatTick(h); weaponTick(h); updDrones(h); updBullets(h); updCable(h); } }, get shots() { return W.shots; }, boom: (x, y, z, k) => explosion(new V3(x, y, z), k), SWT, swatBlast, houseHit, startGame, spawnUav, spawnFpv, IC, OP, RD, RS, launchRaid, rdDetonate, allies, get allyKills() { return allyKills; }, cars, launchIC, icDetonate, cycleScope, get mag() { return W.mag; }, missiles, MSL, get UP() { return UP; }, launchMissile, toggleIgla, toggleNight, get night() { return night; }, thermal, igla, openUpgrade, get qi() { return qi; }, setQ: v => { qi = v; applyQuality(true); }, get composer() { return composer; }, scene, camera, renderer, sun, pickUpgrade, get upPool() { return upPool; }, get state() { return state; }, get sub() { return sub; }, toggleExit, get hp() { return hp; }, get score() { return score; }, setView: v => { view = v; } };
   if ('serviceWorker' in navigator && window.isSecureContext && !window.Capacitor && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
