@@ -79,7 +79,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: flight-latest
-          name: Небо Москвы: ПВО
+          name: "Небо Москвы: ПВО"
           body: Скачайте NeboMoskvy.apk и установите на Android.
           files: NeboMoskvy.apk
           make_latest: false
