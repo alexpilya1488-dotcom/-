@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import * as SU from 'three/addons/utils/SkeletonUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { scene, camera, V3, clamp, R2, A, audio, pick, fx, boom } from './core.js';
-import { collide, groundAt, rayCols, hAt, tunFloor, PR, BLK, CELL, cells, guardPosts, inPrison, breach } from './world.js';
+import { collide, groundAt, rayCols, colsNear, hAt, tunFloor, PR, BLK, CELL, cells, guardPosts, inPrison, breach } from './world.js';
 
 // ---------- клипы: целиком, только ноги (_L), только торс и руки (_U) ----------
 export const CL = {};
@@ -251,26 +251,80 @@ export function guardsTick(dt, targets, ctx) {
 // ---------- отряд и друг: следуют по «следу» игрока ----------
 export const trail = [];
 export function pushTrail(p) { if (!trail.length || trail[trail.length - 1].distanceTo(p) > .35) { trail.push(p.clone()); if (trail.length > 600) trail.shift(); } }
+// ---------- переговоры отряда ----------
+export const LINES = {
+  idle: ['Тихо пока. Держимся вместе.', 'Командир, вышки видят далеко — лучше пригнуться.', 'Слышу генератор… или это мне кажется.', 'Ребята, без лишнего шума.', 'Как выберемся — с меня ужин.', 'Ветер с севера. Хорошо, нас не учуют.'],
+  dig: ['Копаем, не останавливаемся.', 'Земля мягкая, пойдёт быстро.', 'Подпирай свод, а то засыплет.', 'Ещё немного — и мы под стеной.'],
+  contact: ['Вижу охранника. Не стреляем без команды.', 'Охрана впереди, замри.', 'Часовой на вышке, смотрит в нашу сторону.'],
+  fire: ['Под огнём! В укрытие!', 'По нам работают!', 'Контакт! Прижали!', 'Огонь с вышки!'],
+  hurt: ['Я ранен!', 'Зацепило… держусь.', 'Попали, отхожу!'],
+  healed: ['Перевязался, в строю.', 'Нормально, работаю.'],
+  kill: ['Минус один.', 'Готов.', 'Чисто.'],
+  reload: ['Перезаряжаюсь!', 'Меняю магазин!'],
+  alarm: ['Тревога! Нас засекли!', 'Сирена! Работаем быстро!'],
+  freed: ['Вот он! Живой!', 'Держись за мной, брат.'],
+  heli: ['Борт рядом, грузимся!', 'Вертушка на месте!'],
+  c4: ['Заряд стоит — отходим!', 'Всем отойти от заряда!'],
+  drone: ['Птичка в воздухе.', 'Дрон пошёл, смотрим сверху.']
+};
+
+// бой: найти укрытие — между мной и угрозой преграда, а встав, можно стрелять
+function findCover(f, leader, threat) {
+  const c = f.c, eye = threat.c.pos.clone().setY(threat.c.pos.y + 1.6), tch = threat.c.chest(); let best = null, bs = 1e9;
+  const bases = [c.pos, leader.pos];
+  for (const b of bases) for (const r of [2.5, 5, 8]) for (let k = 0; k < 10; k++) {
+    const a = k / 10 * Math.PI * 2 + r, q = new V3(b.x + Math.cos(a) * r, 0, b.z + Math.sin(a) * r); q.y = groundAt(q.x, q.z, b.y + 1);
+    if (q.distanceTo(leader.pos) > 20) continue; let inside = false; for (const cc of colsNear(q.x, q.z, .5)) if (q.x > cc.min.x - .35 && q.x < cc.max.x + .35 && q.z > cc.min.z - .35 && q.z < cc.max.z + .35 && cc.max.y > q.y + .5) { inside = true; break; } if (inside) continue;
+    const hidden = !canSee(eye, q.clone().setY(q.y + 1), 200), peek = canSee(q.clone().setY(q.y + 1.6), tch, 200);
+    const sc = (hidden ? 0 : 60) + (peek ? 0 : 12) + q.distanceTo(c.pos) * .7 + q.distanceTo(leader.pos) * .25 - (q.distanceTo(eye) < 15 ? -20 : 0);
+    if (sc < bs) { bs = sc; best = { p: q, hidden, peek }; } }
+  return best;
+}
+const near = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export function followTick(f, dt, slot, leader, ctx) {
   const c = f.c; if (!c.alive) { c.update(dt); return; }
-  // точка на следе на расстоянии slot метров позади лидера
-  let tgt = leader.pos.clone(), acc = 0;
-  for (let i = trail.length - 1; i > 0; i--) { acc += trail[i].distanceTo(trail[i - 1]); if (acc >= slot) { tgt = trail[i - 1].clone(); break; } }
-  if (acc < slot && trail.length) tgt = trail[0].clone();
-  const to = tgt.clone().sub(c.pos), dxz = Math.hypot(to.x, to.z); let spd = 0;
-  if (dxz > .4) { spd = clamp(dxz * 1.6, 1.2, leader.sprint ? 6.2 : leader.stance === 'crouch' ? 2.2 : 4.6); const st = Math.min(dxz, spd * dt); c.pos.x += to.x / dxz * st; c.pos.z += to.z / dxz * st; c.yaw = Math.atan2(-to.x, -to.z); f.idle = 0; }
-  else { f.idle = (f.idle || 0) + dt; if (f.idle > .6) { const want = leader.yaw + (f.sector ?? 0) + Math.sin(f.idle * .3 + slot) * .35; let dy = want - c.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); c.yaw += clamp(dy, -1.5 * dt, 1.5 * dt); } }
-  c.pos.y += (tgt.y - c.pos.y) * Math.min(1, dt * 8);
-  if (dxz > 25) c.pos.copy(tgt);   // отстал — догнал
-  c.stance = leader.inTunnel || leader.stance === 'crouch' ? 'crouch' : leader.stance === 'prone' ? 'prone' : 'stand'; c.h = c.stance === 'stand' ? 1.8 : c.stance === 'crouch' ? 1.25 : .5;
-  // бой: стрелять по видимой охране при тревоге
-  let aim = null;
-  if (G.alarm && c.weapon === 'ak' && !leader.inTunnel) { f.scan = (f.scan || 0) - dt; if (f.scan <= 0) { f.scan = .3; f.tgt = null; let bd = 110; for (const g of guards) { if (!g.c.alive) continue; const d = g.c.pos.distanceTo(c.pos); if (d < bd && canSee(c.head(), g.c.chest(), bd)) { bd = d; f.tgt = g; } } }
-    if (f.tgt && f.tgt.c.alive) { aim = f.tgt.c.chest(); const to2 = aim.clone().sub(c.pos); c.yaw = Math.atan2(-to2.x, -to2.z); f.fireT = (f.fireT || 0) - dt; if (f.fireT <= 0) { f.fireT = .11; f.burst = (f.burst || 0) + 1; if (f.burst > 4) { f.burst = 0; f.fireT = .7 + Math.random() * .8; } else ctx.allyShoot(f, f.tgt); } } }
+  f.suppT = Math.max(0, (f.suppT || 0) - dt); f.chatT = (f.chatT ?? 20 + Math.random() * 40) - dt;
+  // угроза: ближайший охранник, который поднял тревогу или стреляет по нам
+  f.scan = (f.scan || 0) - dt;
+  if (f.scan <= 0) { f.scan = .4; f.threat = null; let bd = 140; const head = c.head();
+    for (const g of guards) { if (!g.c.alive) continue; const d = near(g.c.pos, c.pos); if (d > bd) continue; const hostile = g.state === 'alert' || g.target === c; if (!hostile && !(d < 60 && !f.called)) continue;
+      if (!canSee(head, g.c.chest(), bd)) continue; if (hostile) { bd = d; f.threat = g; } else if (!G.alarm && !f.called && f.chatT < 15) { f.called = 8; ctx.say(f, 'contact'); } }
+    if (f.called) f.called = Math.max(0, f.called - .4); }
+  const engaged = !f.friend && f.threat && f.threat.c.alive && (G.alarm || f.suppT > 0 || f.threat.target === c) && !leader.inTunnel && near(c.pos, leader.pos) < 40;
+  let spd = 0, aim = null, wantStance = null;
+  if (engaged) {
+    // раненый — отходит за командира и перевязывается
+    if (c.hp < 40 && !f.healed) { if (!f.hurtSaid) { f.hurtSaid = true; ctx.say(f, 'hurt', true); } f.healT = (f.healT || 0) + dt; if (f.healT > 3.5) { f.healed = true; c.hp = Math.min(100, c.hp + 45); ctx.say(f, 'healed'); } }
+    f.coverT = (f.coverT || 0) - dt; if (!f.cover || f.coverT <= 0) { f.cover = findCover(f, leader, f.threat); f.coverT = 3 + Math.random(); }
+    const goal = f.cover ? f.cover.p : c.pos, to = goal.clone().sub(c.pos), d = Math.hypot(to.x, to.z);
+    if (d > .5) { spd = 4.6; const st = Math.min(d, spd * dt); c.pos.x += to.x / d * st; c.pos.z += to.z / d * st; collide(c.pos, .32, 1.7); c.pos.y = groundAt(c.pos.x, c.pos.z, c.pos.y + .5); c.yaw = Math.atan2(-to.x, -to.z); wantStance = 'stand'; f.peekT = 0; }
+    else { // в укрытии: прятаться и выглядывать; стрелять, только встав
+      f.peekT = (f.peekT || 0) - dt; if (f.peekT <= 0) { f.peeking = !f.peeking && c.hp >= 40 || (f.healed && !f.peeking); f.peekT = f.peeking ? 1 + Math.random() * .8 : 1.2 + Math.random() * 1.4; }
+      wantStance = f.peeking || !f.cover?.hidden ? 'stand' : 'crouch';
+      const tc = f.threat.c.chest(), to2 = tc.clone().sub(c.pos); c.yaw = Math.atan2(-to2.x, -to2.z);
+      if (wantStance === 'stand' && canSee(c.head(), tc, 160)) { aim = tc; f.fireT = (f.fireT || 0) - dt; if (f.fireT <= 0) { f.fireT = .11; f.burst = (f.burst || 0) + 1; if (f.burst > 3 + Math.random() * 3) { f.burst = 0; f.fireT = .6 + Math.random() * .7; f.mag = (f.mag ?? 30) - 5; if (f.mag <= 0) { f.mag = 30; f.fireT = 2.4; ctx.say(f, 'reload'); } } else ctx.allyShoot(f, f.threat); } }
+    }
+    c.stance = wantStance; c.h = c.stance === 'stand' ? 1.8 : 1.25;
+  } else {
+    f.cover = null; f.peeking = false;
+    // точка на следе на расстоянии slot метров позади лидера
+    let tgt = leader.pos.clone(), acc = 0;
+    for (let i = trail.length - 1; i > 0; i--) { acc += trail[i].distanceTo(trail[i - 1]); if (acc >= slot) { tgt = trail[i - 1].clone(); break; } }
+    if (acc < slot && trail.length) tgt = trail[0].clone();
+    const to = tgt.clone().sub(c.pos), dxz = Math.hypot(to.x, to.z);
+    if (dxz > .4) { spd = clamp(dxz * 1.6, 1.2, leader.sprint ? 6.2 : leader.stance === 'crouch' ? 2.2 : 4.6); const st = Math.min(dxz, spd * dt); c.pos.x += to.x / dxz * st; c.pos.z += to.z / dxz * st; c.yaw = Math.atan2(-to.x, -to.z); f.idle = 0; }
+    else { f.idle = (f.idle || 0) + dt; if (f.idle > .6) { const want = leader.yaw + (f.sector ?? 0) + Math.sin(f.idle * .3 + slot) * .35; let dy = want - c.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); c.yaw += clamp(dy, -1.5 * dt, 1.5 * dt); } }
+    c.pos.y += (tgt.y - c.pos.y) * Math.min(1, dt * 8);
+    if (dxz > 25) c.pos.copy(tgt);   // отстал — догнал
+    c.stance = leader.inTunnel || leader.stance === 'crouch' ? 'crouch' : leader.stance === 'prone' ? 'prone' : 'stand'; c.h = c.stance === 'stand' ? 1.8 : c.stance === 'crouch' ? 1.25 : .5;
+    // редкие разговоры, когда спокойно
+    if (!f.friend && f.chatT <= 0) { f.chatT = 45 + Math.random() * 60; if (!G.alarm) ctx.say(f, leader.inTunnel ? 'dig' : 'idle'); }
+  }
+  c.moving = spd > .2;
   const prone = c.stance === 'prone', crouch = c.stance === 'crouch';
   if (f.friend) c.play('F', spd > 3.5 ? 'Jog_Fwd_Loop' : spd > .2 ? (crouch ? 'Crouch_Fwd_Loop' : 'Walk_Loop') : crouch ? 'Crouch_Idle_Loop' : 'Idle_Loop', .25, false, spd > .2 ? clamp(spd / (crouch ? 1.6 : spd > 3.5 ? 4.2 : 1.6), .6, 1.6) : 1);
   else if (prone) c.play('F', 'Swim_Idle_Loop', .3);
-  else { c.play('L', spd > 3.5 ? (spd > 5.5 ? 'Sprint_Loop' : 'Jog_Fwd_Loop') : spd > .2 ? (crouch ? 'Crouch_Fwd_Loop' : 'Walk_Loop') : crouch ? 'Crouch_Idle_Loop' : 'Idle_Loop', .25); c.play('U', aim ? 'Pistol_Aim_Neutral' : 'Pistol_Idle_Loop', .2); }
+  else { c.play('L', spd > 3.5 ? (spd > 5.5 ? 'Sprint_Loop' : 'Jog_Fwd_Loop') : spd > .2 ? (crouch ? 'Crouch_Fwd_Loop' : 'Walk_Loop') : crouch ? 'Crouch_Idle_Loop' : 'Idle_Loop', .25); c.play('U', aim || engaged ? 'Pistol_Aim_Neutral' : 'Pistol_Idle_Loop', .2); }
   c.root.rotation.x = prone ? -Math.PI / 2 : 0; c.root.position.y = prone ? .25 : 0;
   c.update(dt);
 }

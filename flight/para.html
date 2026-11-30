@@ -105,6 +105,10 @@ h2{font:800 clamp(20px,4vw,28px)/1.1 Manrope;margin:0}
 .edbar button{font:700 12px Manrope;border-radius:10px;border:1px solid var(--edge);background:#1a2230;color:var(--ink);padding:7px 10px;cursor:pointer}
 .edbar button.ok{background:var(--amber);color:#1b1104;border:0}
 .esel{outline:2px dashed var(--amber)!important;outline-offset:3px}
+#bC4{width:46px;height:46px;right:calc(env(safe-area-inset-right) + 300px);bottom:calc(env(safe-area-inset-bottom) + 132px)}
+#bDrone{width:46px;height:46px;right:calc(env(safe-area-inset-right) + 250px);top:calc(env(safe-area-inset-top) + 64px)}
+.chat{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 96px);justify-items:center;display:grid;gap:3px;max-width:min(46vw,330px);font:600 12px Manrope;color:#e8eef5;text-shadow:0 1px 3px #000,0 0 6px #000;pointer-events:none}
+.chat div{background:rgba(10,14,20,.42);border-radius:8px;padding:3px 8px;transition:opacity .9s}.chat b{color:#7ad0ff}.chat .fade{opacity:0}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
 </head>
@@ -128,6 +132,8 @@ h2{font:800 clamp(20px,4vw,28px)/1.1 Manrope;margin:0}
   <button class="rb" id="bProne" aria-label="Лечь"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="13" r="2.4"/><path d="M8 12h9l4 2v2H8z"/></svg><span class="t">Лечь</span></button>
   <button class="rb" id="bReload" aria-label="Перезарядка"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg><span class="t">Перезар.</span></button>
   <button class="rb" id="bGren" aria-label="Граната"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><ellipse cx="12" cy="15" rx="5" ry="6"/><path d="M10 9V6h4v3M14 6l4-2"/></svg><span class="t" id="tGren">2</span></button>
+  <button class="rb" id="bC4" aria-label="С4"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="8" width="16" height="9" rx="2"/><path d="M8 8V6h8v2M15 12h2"/></svg><span class="t">С4</span></button>
+  <button class="rb" id="bDrone" aria-label="Дрон"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7 8l3 3M17 8l-3 3M7 16l3-3M17 16l-3-3"/><rect x="9.5" y="9.5" width="5" height="5" rx="1.2"/></svg><span class="t">Дрон</span></button>
   <button class="rb" id="bAct" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span class="t" id="tAct">Действие</span></button>
   <button class="rb" id="bBuild" hidden aria-label="Стройка"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V10l7-5 7 5v11"/><path d="M9 21v-6h6v6"/></svg><span class="t">Стройка</span></button>
   <button class="rb" id="bRot" hidden aria-label="Повернуть"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg><span class="t">Повернуть</span></button>
@@ -135,6 +141,7 @@ h2{font:800 clamp(20px,4vw,28px)/1.1 Manrope;margin:0}
   <button class="rb" id="bView" aria-label="Вид"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span class="t">1-е лицо</span></button>
   <button class="rb" id="bBag" aria-label="Рюкзак"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 7a5 5 0 0 1 10 0v13H7z"/><path d="M9 13h6v4H9z"/></svg><span class="t">Рюкзак</span></button>
   <button class="rb" id="bPause" aria-label="Пауза"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="6" width="3.5" height="12" rx="1"/><rect x="13.5" y="6" width="3.5" height="12" rx="1"/></svg></button>
+  <div class="chat" id="chat"></div>
   <div class="ammo" id="ammo"></div>
   <div class="hpbar"><i id="hp"></i></div>
   <div class="slots" id="slots"></div>

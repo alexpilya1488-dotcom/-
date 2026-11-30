@@ -87,7 +87,7 @@ export const audio = {
     glass1: 'sfx/glass1.mp3', bounce: 'sfx/gren_bounce.mp3', whoosh: 'sfx/whoosh.mp3', wind: 'sfx/amb_wind.mp3', night: 'sfx/amb_night.mp3', fly1: 'sfx/flyby1.mp3', fly2: 'sfx/flyby2.mp3', fly3: 'sfx/flyby3.mp3', shell1: 'sfx/shell1.mp3', gear1s: 'sfx/gear1.mp3',
     chute: 'para/sfx/chute.mp3', walk1: 'para/sfx/walk1.mp3', walk2: 'para/sfx/walk2.mp3', walk3: 'para/sfx/walk3.mp3', run1: 'para/sfx/run1.mp3', run2: 'para/sfx/run2.mp3', land1: 'para/sfx/land1.mp3', land2: 'para/sfx/land2.mp3', gear1: 'para/sfx/gear1.mp3', gear2: 'para/sfx/gear2.mp3',
     hatch: 'para/sfx/hatch.mp3', unlock: 'para/sfx/unlock.mp3', gate: 'para/sfx/gate.mp3', hurt1: 'para/sfx/hurt1.mp3', hurt2: 'para/sfx/hurt2.mp3', death1: 'para/sfx/death1.mp3', death2: 'para/sfx/death2.mp3', field: 'para/sfx/amb_field.mp3',
-    caseG: 'para/sfx/case_grass.mp3', caseC: 'para/sfx/case_conc.mp3', heli: 'para/sfx/heli.mp3', heliFar: 'para/sfx/heli_far.mp3', cabin: 'para/sfx/cabin.mp3', pb1: 'para/sfx/pb1.mp3', pb2: 'para/sfx/pb2.mp3' },
+    caseG: 'para/sfx/case_grass.mp3', caseC: 'para/sfx/case_conc.mp3', heli: 'para/sfx/heli.mp3', heliFar: 'para/sfx/heli_far.mp3', cabin: 'para/sfx/cabin.mp3', pb1: 'para/sfx/pb1.mp3', pb2: 'para/sfx/pb2.mp3', mavic: 'sfx/fpv_motor.mp3' },
   async load() { await Promise.all(Object.entries(this.files).map(([k, u]) => fetch(u).then(r => r.ok ? r.arrayBuffer() : null).then(b => { if (b) this.raw[k] = b; }).catch(() => {}))); },
   decodeAll() { for (const [k, b] of Object.entries(this.raw)) { if (this.buf[k]) continue; this.ctx.decodeAudioData(b.slice(0)).then(d => this.buf[k] = d).catch(() => {}); } },
   setMute(m) { this.muted = m; store.set('para-mute', m ? '1' : '0'); if (this.master) this.master.gain.value = m ? 0 : 1; },

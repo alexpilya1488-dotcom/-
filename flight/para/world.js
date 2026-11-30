@@ -384,6 +384,25 @@ export function damageArea(p, R, power) {
   return out;
 }
 export function breach(p, R) { return damageArea(p, R, 400); }
+// пролом: стена делится на куски вокруг дыры (слева, справа, снизу, сверху) — в дыру видно и можно стрелять
+export function punchHole(c, p, w, h) {
+  if (!c || !c.alive || c.bars || c.barrel || c.built || !c.seg) return false;
+  const ex = c.max.x - c.min.x, ez = c.max.z - c.min.z, alongX = ex >= ez, thin = Math.min(ex, ez); if (thin > 1.2) return false;
+  const u0 = alongX ? c.min.x : c.min.z, u1 = alongX ? c.max.x : c.max.z, v0 = c.min.y, v1 = c.max.y;
+  const uc = clamp(alongX ? p.x : p.z, u0, u1), vc = clamp(p.y, v0, v1), a = Math.max(u0, uc - w / 2), b = Math.min(u1, uc + w / 2), lo = Math.max(v0, vc - h / 2), hi = Math.min(v1, vc + h / 2);
+  const mat = c.mesh?.material || M.conc, flags = { seg: true, hp: c.hp, blk: c.blk, door: c.door, gate: c.gate, cellDoor: c.cellDoor, holed: true };
+  const piece = (pu0, pu1, pv0, pv1) => { if (pu1 - pu0 < .08 || pv1 - pv0 < .08) return; const n = alongX ? solid(pu0, pu1, pv0, pv1, c.min.z, c.max.z, mat, flags) : solid(c.min.x, c.max.x, pv0, pv1, pu0, pu1, mat, flags); n.center = new V3().addVectors(n.min, n.max).multiplyScalar(.5); segs.push(n); };
+  piece(u0, a, v0, v1); piece(b, u1, v0, v1); piece(a, b, v0, lo); piece(a, b, hi, v1);
+  c.alive = false; if (c.mesh) c.mesh.visible = false;
+  // рваный край: подпалины по обе стороны, куски, пыль
+  const ctr = alongX ? new V3((a + b) / 2, (lo + hi) / 2, (c.min.z + c.max.z) / 2) : new V3((c.min.x + c.max.x) / 2, (lo + hi) / 2, (a + b) / 2);
+  for (const sgn of [-1, 1]) { const n = alongX ? new V3(0, 0, sgn) : new V3(sgn, 0, 0), off = n.clone().multiplyScalar(thin / 2);
+    for (let i = 0; i < 7; i++) { const ang = i / 7 * Math.PI * 2, rr = Math.max(w, h) * .55; const q = ctr.clone().add(off); if (alongX) { q.x += Math.cos(ang) * rr * w / Math.max(w, h); } else q.z += Math.cos(ang) * rr * w / Math.max(w, h); q.y += Math.sin(ang) * rr * h / Math.max(w, h); if (q.y > v0 + .05 && q.y < v1 - .05) decal(q, n, .22 + Math.random() * .2, 'scorch'); } }
+  spawnChunks({ min: ctr.clone().addScalar(-Math.min(w, h) / 2), max: ctr.clone().addScalar(Math.min(w, h) / 2) }, p, Math.round(4 + w * h * 6), mat);
+  for (let i = 0; i < 5; i++) fx('dust', ctr.clone().add(new V3(R2() * .4, R2() * .4, R2() * .4)), 1.6, 3, new V3(R2() * 2, .6, R2() * 2), 0xa69e90);
+  audio.play('rumble', { g: .5, rate: 1.4, pos: ctr, ref: 10 });
+  return true;
+}
 
 export function buildWorld() { buildTerrain(); buildPrison(); buildForest();
   tunM = new THREE.MeshStandardMaterial({ map: tex('coast_sand_01_diff', 1), normalMap: tex('coast_sand_01_nor', 1, false), color: 0x6e5842, roughness: 1, side: THREE.BackSide, envMapIntensity: .05 });
