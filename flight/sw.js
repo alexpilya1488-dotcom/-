@@ -1,5 +1,5 @@
 // Игра работает без интернета после первого запуска.
-const CACHE = 'pvo-v14';
+const CACHE = 'pvo-v15';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png',
   './lib/three.module.js', './lib/three.core.js',
   './game.js', './world.js', './plane.js', './sfx/ak_near1.mp3', './sfx/ak_near2.mp3', './sfx/ak_far.mp3', './sfx/mg_near.mp3', './sfx/mg_near2.mp3', './sfx/boom1.mp3', './sfx/boom2.mp3', './sfx/boom_big.mp3', './sfx/rumble.mp3', './models.js', './lib/addons/postprocessing/EffectComposer.js', './lib/addons/postprocessing/RenderPass.js', './lib/addons/postprocessing/UnrealBloomPass.js', './lib/addons/postprocessing/OutputPass.js', './lib/addons/postprocessing/ShaderPass.js', './lib/addons/postprocessing/Pass.js', './lib/addons/postprocessing/MaskPass.js', './lib/addons/shaders/CopyShader.js', './lib/addons/shaders/LuminosityHighPassShader.js', './lib/addons/shaders/OutputShader.js', './lib/addons/objects/Sky.js', './lib/addons/utils/BufferGeometryUtils.js'];

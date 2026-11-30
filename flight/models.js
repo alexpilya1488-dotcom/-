@@ -414,9 +414,9 @@ function fixCar(g) { // арки «за пределами» (z = 9) у стёк
 // ---------- солдат с автоматом (поворачивается всем телом, руки держат АК) ----------
 export function buildSoldier(g, kind = 'army', shield = false) {
   // army — камуфляж; terror — тёмная одежда и балаклава; police — тёмно-синяя форма, шлем со стеклом, бронежилет
-  const army = kind === 'army', terror = kind === 'terror', police = kind === 'police';
-  const cloth = std(army ? 0xffffff : terror ? 0x2b2b2e : 0x1d2940, .92, 0, army ? { map: camoTex } : {});
-  const vestM = std(army ? 0x4a5034 : terror ? 0x1c1d1f : 0x111827, .85, .05), skin = std(0xc49478, .65, 0), boot = std(0x161616, .7, .1);
+  const army = kind === 'army', terror = kind === 'terror', police = kind === 'police', civil = kind === 'civil';
+  const cloth = std(army ? 0xffffff : terror ? 0x2b2b2e : civil ? 0x48566a : 0x1d2940, .92, 0, army ? { map: camoTex } : {});
+  const vestM = std(army ? 0x4a5034 : terror ? 0x1c1d1f : civil ? 0x7a5a3a : 0x111827, .85, .05), skin = std(0xc49478, .65, 0), boot = std(0x161616, .7, .1);
   const helmM = std(army ? 0x4c5538 : police ? 0x141b2a : 0x161616, .45, .25), glove = std(0x1a1a1a, .8, 0), metal = std(0x161718, .45, .6), wood = std(0x6a3518, .55, 0);
   const cap = (r, len, mat, x, y, z, rx = 0, ry = 0, rz = 0, p = body) => mk(p, new THREE.CapsuleGeometry(r, len, 6, 12), mat, x, y, z, rx, ry, rz);
   const body = new THREE.Group(); g.add(body); g.userData.body = body;
@@ -445,7 +445,7 @@ export function buildSoldier(g, kind = 'army', shield = false) {
   cap(.05, .05, terror ? cloth : skin, 0, 1.57, 0);
   const head = mk(body, new THREE.SphereGeometry(.1, 16, 12), terror ? std(0x18181a, .95, 0) : skin, 0, 1.68, 0); head.scale.set(.92, 1.05, 1);
   if (terror) { mk(body, new THREE.BoxGeometry(.13, .03, .02), std(0xc49478, .65, 0), 0, 1.7, -.095); }   // прорезь балаклавы
-  else {
+  else if (!civil) {
     mk(body, new THREE.SphereGeometry(.122, 16, 10, 0, Math.PI * 2, 0, Math.PI * .55), helmM, 0, 1.7, 0).scale.set(1, .95, 1.06);
     if (police) mk(body, new THREE.SphereGeometry(.125, 14, 8, -Math.PI * .7, Math.PI * .4, Math.PI * .35, Math.PI * .3), new THREE.MeshStandardMaterial({ color: 0x223344, roughness: .05, metalness: .5, transparent: true, opacity: .55 }), 0, 1.68, -.01);
     else mk(body, new THREE.BoxGeometry(.15, .035, .02), std(0x222222, .3, .5), 0, 1.69, -.1);
@@ -501,4 +501,72 @@ export function buildLaunchSite(g) {
   mk(g, new THREE.CylinderGeometry(.03, .04, 4, 8), dark, 4.6, 2, 2.4); mk(g, new THREE.BoxGeometry(.5, .5, .05), std(0xdedede, .5, .1), 4.6, 3.8, 2.4);
   for (let i = 0; i < 4; i++) mk(g, new THREE.BoxGeometry(.9, .45, .55), olive, -2.4, .23 + (i % 2) * .46, 1.2 + (i > 1 ? .6 : 0));   // ящики с «Налётчиками»
   return new THREE.Vector3(0, 1.75, -3.2);   // точка схода с катапульты (локально, вперёд — −Z)
+}
+
+// ---------- оружие игрока: СВД, РПГ-18 «Муха», АГС-17, граната Ф-1 ----------
+export function buildSVD(g) {
+  const steel = std(0x1a1a1a, .5, .55, { envMapIntensity: .15 }), wood = std(0x5a2e14, .55, 0), black = std(0x111111, .6, .3);
+  const add = (geo, mat, x, y, z, rx = 0) => mk(g, geo, mat, x, y, z, rx, 0, 0, false);
+  add(new THREE.BoxGeometry(.048, .06, .32), steel, 0, 0, 0);
+  add(new THREE.CylinderGeometry(.011, .011, .62, 10).rotateX(Math.PI / 2), steel, 0, .012, -.6);
+  add(new THREE.CylinderGeometry(.016, .016, .08, 10).rotateX(Math.PI / 2), steel, 0, .012, -.94);
+  add(new THREE.BoxGeometry(.055, .05, .3), wood, 0, -.004, -.3);
+  add(new THREE.BoxGeometry(.03, .1, .07), std(0x2a2a2a, .5, .2), 0, -.08, -.04);
+  const st = new THREE.Shape(); st.moveTo(0, 0); st.lineTo(.36, -.04); st.lineTo(.36, -.15); st.lineTo(.28, -.15); st.lineTo(.22, -.07); st.lineTo(.08, -.07); st.lineTo(.02, -.12); st.lineTo(0, -.12);
+  const hole = new THREE.Path(); hole.moveTo(.1, -.03); hole.lineTo(.26, -.05); hole.lineTo(.2, -.065); hole.lineTo(.1, -.055); st.holes.push(hole);
+  add(new THREE.ExtrudeGeometry(st, { depth: .04, bevelEnabled: true, bevelThickness: .005, bevelSize: .005, bevelSegments: 2 }).translate(0, 0, -.02).rotateY(-Math.PI / 2), wood, 0, .01, .16);
+  add(new THREE.CylinderGeometry(.02, .02, .2, 12).rotateX(Math.PI / 2), black, -.035, .075, -.02);
+  add(new THREE.CylinderGeometry(.026, .022, .05, 12).rotateX(Math.PI / 2), black, -.035, .075, -.14);
+  add(new THREE.CylinderGeometry(.022, .026, .05, 12).rotateX(Math.PI / 2), black, -.035, .075, .1);
+  add(new THREE.BoxGeometry(.02, .03, .05), black, -.035, .045, -.02);
+  g.scale.setScalar(.8);
+}
+export function buildRPG(g) {   // РПГ-18 «Муха»: зелёная труба на плече
+  const tube = std(0x4c5a34, .7, .1), dark = std(0x1c1f18, .7, .2), yellow = std(0xc8a020, .6, .1);
+  mk(g, new THREE.CylinderGeometry(.04, .04, .72, 16).rotateX(Math.PI / 2), tube, .14, -.1, -.2, 0, 0, 0, false);
+  mk(g, new THREE.CylinderGeometry(.046, .046, .04, 16).rotateX(Math.PI / 2), dark, .14, -.1, -.56, 0, 0, 0, false);
+  mk(g, new THREE.CylinderGeometry(.046, .046, .04, 16).rotateX(Math.PI / 2), dark, .14, -.1, .16, 0, 0, 0, false);
+  mk(g, new THREE.BoxGeometry(.012, .06, .012), dark, .1, -.04, -.38, 0, 0, 0, false); mk(g, new THREE.BoxGeometry(.03, .05, .01), dark, .1, -.045, -.05, 0, 0, 0, false);
+  mk(g, new THREE.BoxGeometry(.05, .03, .1), dark, .14, -.155, -.12, 0, 0, 0, false);
+  mk(g, new THREE.CylinderGeometry(.041, .041, .03, 16).rotateX(Math.PI / 2), yellow, .14, -.1, -.3, 0, 0, 0, false);
+}
+export function buildAGS(g) {   // АГС-17 на треноге
+  const body = std(0x3c4230, .6, .35), dark = std(0x1b1d19, .6, .4), steel = std(0x2a2c2a, .45, .7);
+  for (const a of [0, 2.1, -2.1]) { const leg = mk(g, new THREE.CylinderGeometry(.02, .025, .75, 8), steel, Math.sin(a) * .28, .25, Math.cos(a) * .28 + .1); leg.rotation.set(Math.cos(a) * .6, 0, -Math.sin(a) * .6); }
+  mk(g, new THREE.CylinderGeometry(.04, .05, .2, 10), steel, 0, .52, .1);
+  const P = new THREE.Group(); P.position.set(0, .62, .1); g.add(P); g.userData.pitch = P;
+  mk(P, new THREE.BoxGeometry(.2, .16, .58), body, 0, 0, 0);
+  mk(P, new THREE.CylinderGeometry(.03, .03, .32, 12).rotateX(Math.PI / 2), dark, 0, .02, -.44);
+  for (let i = 0; i < 5; i++) mk(P, new THREE.CylinderGeometry(.045, .045, .015, 12).rotateX(Math.PI / 2), dark, 0, .02, -.32 - i * .045);
+  mk(P, new THREE.CylinderGeometry(.16, .16, .14, 18).rotateZ(Math.PI / 2), std(0x45502e, .7, .2), .2, -.04, -.02);
+  for (const s of [-1, 1]) mk(P, new THREE.CylinderGeometry(.018, .018, .14, 8), dark, s * .08, -.04, .34, .4, 0, 0);
+  mk(P, new THREE.BoxGeometry(.06, .08, .1), dark, -.06, .12, -.05);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+}
+export function buildGrenade(g) {   // Ф-1 «лимонка»
+  const ribbed = std(0x4a5532, .75, .2), metal = std(0x8a8a80, .4, .8);
+  mk(g, new THREE.SphereGeometry(.03, 10, 8), ribbed, 0, 0, 0, 0, 0, 0, false).scale.set(1, 1.3, 1);
+  mk(g, new THREE.CylinderGeometry(.009, .011, .03, 8), metal, 0, .045, 0, 0, 0, 0, false);
+  mk(g, new THREE.BoxGeometry(.008, .05, .012), metal, .012, .03, 0, 0, 0, -.25, false);
+}
+// ---------- миссии: документы, склад оружия, гараж ----------
+export function buildDocs(g) {
+  mk(g, new THREE.BoxGeometry(.34, .04, .26), std(0x8a1e18, .6, .05), 0, .02, 0); mk(g, new THREE.BoxGeometry(.31, .02, .23), std(0xe8e2d0, .8, 0), 0, .05, 0);
+  mk(g, new THREE.BoxGeometry(.28, .03, .2), std(0x4a3a2a, .8, 0), .05, .07, .03, 0, .3, 0);
+}
+export function buildCache(g) {
+  const box = std(0x3e4a2c, .8, .1), dark = std(0x1d211a, .7, .3), barrel = std(0x2e3a4a, .5, .5);
+  for (let i = 0; i < 6; i++) mk(g, new THREE.BoxGeometry(1.1, .4, .5), box, (i % 3 - 1) * .2, .2 + Math.floor(i / 3) * .42, (i % 3 - 1) * .55);
+  for (let i = 0; i < 3; i++) mk(g, new THREE.CylinderGeometry(.05, .05, 1.1, 10).rotateZ(Math.PI / 2), dark, .9, .06 + i * .1, -.4 + i * .1);
+  mk(g, new THREE.CylinderGeometry(.28, .28, .85, 16), barrel, -1, .43, .5);
+}
+export function buildGarage(g, col) {   // кирпичный гараж с рулонными воротами и плоской крышей
+  const brick = std(col, .9, 0, { map: canvasTex(128, 128, (x, w, h) => { x.fillStyle = '#c8c8c8'; x.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 8) for (let i = (y / 8) % 2 ? -8 : 0; i < w; i += 16) { const v = 150 + Math.random() * 70 | 0; x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(i + 1, y + 1, 14, 6); } }) });
+  const gate = std(0xffffff, .5, .6, { map: canvasTex(64, 64, (x, w, h) => { x.fillStyle = '#8a8e8c'; x.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 4) { x.fillStyle = 'rgba(0,0,0,.25)'; x.fillRect(0, y, w, 1); } }) });
+  const W = 3.6, D = 6.2, H = 2.6;
+  mk(g, new THREE.BoxGeometry(.25, H, D), brick, -W / 2, H / 2, 0); mk(g, new THREE.BoxGeometry(.25, H, D), brick, W / 2, H / 2, 0); mk(g, new THREE.BoxGeometry(W, H, .25), brick, 0, H / 2, D / 2);
+  mk(g, new THREE.BoxGeometry(W, .45, .25), brick, 0, H - .22, -D / 2);
+  g.userData.gate = mk(g, new THREE.BoxGeometry(W - .3, H - .45, .06), gate, 0, (H - .45) / 2, -D / 2 + .05);
+  g.userData.roof = mk(g, new THREE.BoxGeometry(W + .4, .18, D + .4), std(0x3a3a3c, .8, .2), 0, H + .09, 0);
+  g.userData.size = { W, D, H };
 }
