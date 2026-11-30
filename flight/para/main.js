@@ -1,18 +1,18 @@
 // режим «Десант: побег» — сценарий, игрок, управление, интерфейс
 import * as THREE from 'three';
 import { renderer, scene, camera, V3, clamp, lerp, R2, $, store, A, loadAssets, audio, pick, input, bindJoy, bindLook, bindBtn, FX, fx, updFx, boom, resize, applyQ, Q, sunFollow, ov2, hemi, sun } from './core.js';
-import { buildWorld, hAt, groundAt, collide, rayCols, colsNear, cols, PR, BLK, CELL, cells, friendCell, inCell, inPrison, LZ, DZ, TUN, tunFloor, tunConstrain, tunStart, tunDig, BUILD, buildGhost, hideGhost, canPlace, place, breach, segs, holes, damageArea, decal, updDebris, towers, barrels } from './world.js';
+import { buildWorld, hAt, groundAt, collide, rayCols, colsNear, cols, PR, BLK, CELL, cells, friendCell, inCell, inPrison, LZ, DZ, TUN, tunFloor, tunConstrain, tunStart, tunDig, BUILD, buildGhost, hideGhost, snapBuild, place, breach, segs, holes, damageArea, decal, updDebris, towers, barrels } from './world.js';
 import { prepClips, Char, guards, G, spawnGuards, guardsTick, raiseAlarm, followTick, trail, pushTrail, rayChar, tracer, updTracers, hitFx, makeNoise, updNoise, noise, canSee, rpgModel } from './actors.js';
 import { PLANE, buildPlane, planeTick, toPlane, buildChute, HELI, buildHeli, heliTick } from './vehicles.js';
 
 const S = { phase: 'menu', t: 0, time: 0, msgT: 0, tipT: 0, end: false, alarmShown: false, stats: { shots: 0, kills: 0 } };
 let P = null, squad = [], friend = null, chute = null;
 const look = { yaw: -Math.PI / 2, pitch: -.1 };
-const INV = { ak: { mag: 30, res: 150 }, pm: { mag: 8, res: 32 }, rpg: { mag: 1, res: 2 }, c4: 3, gren: 3, med: 2, planks: 24, bags: 10, ladder: 1 };
+const INV = { ak: { mag: 30, res: 150 }, pm: { mag: 8, res: 32 }, rpg: { mag: 1, res: 2 }, c4: 3, gren: 3, med: 2, planks: 80, bags: 12, ladder: 2 };
 const SLOTS = [{ id: 'ak', name: 'АК-74М' }, { id: 'pm', name: 'ПБ с глушителем' }, { id: 'rpg', name: 'РПГ-7' }, { id: 'shovel', name: 'Лопата' }];
 const WP = { ak: { rate: .092, dmg: 34, hip: .024, ads: .0035, mag: 30, reload: 2.3, loud: 170 }, pm: { rate: .28, dmg: 55, hip: .02, ads: .004, mag: 8, reload: 1.8, loud: 9 }, rpg: { rate: 1, mag: 1, reload: 3.4 } };
 const ctl = { mx: 0, my: 0, lookX: 0, lookY: 0, sprint: false };
-const st = { slot: 0, fireT: 0, reloadT: 0, ads: false, build: null, buildYaw: 0, c4: [], projs: [], grens: [], hitT: 0, spread: 0, dmgT: 0, stepT: 0, digT: 0, act: null, climbT: 0 };
+const st = { fpp: store.get('para-fpp', '1') === '1', slot: 0, fireT: 0, reloadT: 0, ads: false, build: null, buildYaw: 0, c4: [], projs: [], grens: [], hitT: 0, spread: 0, dmgT: 0, stepT: 0, digT: 0, act: null, climbT: 0 };
 let lamp = null, vm = null;
 const voices = {};
 
@@ -190,10 +190,10 @@ function phaseGround(dt) {
   checkWin();
 }
 function camGround(dt) {
-  const c = P, fp = st.ads && c.weapon !== 'shovel' || st.inTun;
+  const c = P, fp = st.fpp || st.ads && c.weapon !== 'shovel' || st.inTun;
   const eyeH = c.stance === 'stand' ? 1.62 : c.stance === 'crouch' ? 1.1 : .35, pivot = c.pos.clone().add(new V3(0, eyeH, 0));
   const dir = new V3(-Math.sin(look.yaw) * Math.cos(look.pitch), Math.sin(look.pitch), -Math.cos(look.yaw) * Math.cos(look.pitch)), right = new V3(Math.cos(look.yaw), 0, -Math.sin(look.yaw));
-  if (fp) { camera.position.copy(pivot).addScaledVector(dir, .12); camera.fov = st.ads ? (c.weapon === 'ak' ? 40 : 50) : 72; c.g.visible = false; }
+  if (fp) { const bobY = c.moving && !st.ads ? Math.abs(Math.sin(S.time * (c.sprint ? 11 : 8))) * .035 : 0; camera.position.copy(pivot).addScaledVector(dir, .12); camera.position.y += bobY; camera.fov = st.ads ? (c.weapon === 'ak' ? 40 : 50) : 74; c.g.visible = false; }
   else { c.g.visible = true; const want = pivot.clone().addScaledVector(right, .55).addScaledVector(dir, -2.7).add(new V3(0, .25, 0)), d = want.clone().sub(pivot), L = d.length(); d.divideScalar(L);
     const h = rayCols(pivot, d, L, false); const lim = h ? Math.max(.4, h.t - .25) : L; const gp = pivot.clone().addScaledVector(d, lim); gp.y = Math.max(gp.y, hAt(gp.x, gp.z) + .3); camera.position.copy(gp); camera.fov = 66; }
   camera.lookAt(camera.position.clone().add(dir)); camera.updateProjectionMatrix();
@@ -202,12 +202,12 @@ function camGround(dt) {
 }
 let vmKind = null;
 function viewModel(fp) {
-  const k = fp ? P.weapon : null; if (k !== vmKind) { vm.clear(); vmKind = k; if (k === 'ak' || k === 'pm') { const m = (k === 'ak' ? A.ak : A.pistol).scene.clone(); m.rotation.set(0, Math.PI / 2, 0); const w = new THREE.Group(); w.add(m); m.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(m); m.position.set(-(bb.min.x + bb.max.x) / 2, -bb.max.y, -bb.max.z); vm.add(w); vm.userData.len = bb.max.z - bb.min.z; } else if (k === 'rpg') { const r = rpgModel(); r.rotation.y = Math.PI / 2; vm.add(r); } else if (k === 'shovel') { const s = A.shovel.scene.clone(); s.scale.setScalar(1.1); s.rotation.set(-1.1, 0, .3); vm.add(s); } }
+  const k = fp && !st.build ? P.weapon : null; if (k !== vmKind) { vm.clear(); vmKind = k; if (k === 'ak' || k === 'pm') { const m = (k === 'ak' ? A.ak : A.pistol).scene.clone(); m.rotation.set(0, Math.PI / 2, 0); const w = new THREE.Group(); w.add(m); m.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(m); m.position.set(-(bb.min.x + bb.max.x) / 2, -bb.max.y, -bb.max.z); vm.add(w); vm.userData.len = bb.max.z - bb.min.z; } else if (k === 'rpg') { const r = rpgModel(); r.rotation.y = Math.PI / 2; vm.add(r); } else if (k === 'shovel') { const s = A.shovel.scene.clone(); s.scale.setScalar(1.1); s.rotation.set(-1.1, 0, .3); vm.add(s); } }
   vm.visible = !!k; if (!k) return;
   const bob = Math.sin(S.time * (P.moving ? 9 : 2)) * (P.moving ? .01 : .002), dig = st.digging ? Math.sin(S.time * 8) * .12 : 0;
   if (k === 'shovel') vm.position.set(.25, -.35 + dig, -.55 - dig); else if (st.ads) { vm.position.set(0, k === 'ak' ? -.055 : -.06, k === 'ak' ? -.12 : -.28); }
-  else vm.position.set(.16, -.17 + bob, -.2);
-  vm.position.z += st.kick * .04; vm.rotation.x = st.kick * .05; st.kick = Math.max(0, (st.kick || 0) - .15);
+  else { vm.position.set(.13, -.15 + bob, -.08); vm.rotation.y = .05; }
+  if (st.ads || k === 'shovel') vm.rotation.y = 0; vm.position.z += st.kick * .04; vm.rotation.x = st.kick * .05; st.kick = Math.max(0, (st.kick || 0) - .15);
 }
 
 // ---------- оружие игрока ----------
@@ -361,12 +361,20 @@ function fail(why) { if (S.end) return; S.end = true; setTimeout(() => { S.phase
 
 // ---------- стройка ----------
 function toggleBuild() { if (S.phase !== 'ground' || st.inTun) return; st.build = st.build ? null : 'wall'; if (!st.build) hideGhost(); buildBar(); }
-function buildTick() { if (!st.build) { hideGhost(); return; } const f = new V3(-Math.sin(look.yaw), 0, -Math.cos(look.yaw)), p = P.pos.clone().addScaledVector(f, st.build === 'ladder' ? 1.2 : 2.4); p.x = Math.round(p.x * 4) / 4; p.z = Math.round(p.z * 4) / 4; p.y = groundAt(p.x, p.z, P.pos.y + .5);
-  const kind = BUILD.kinds.find(k => k.id === st.build), have = INV[kind.res] >= kind.cost, ok = have && canPlace(st.build, p, look.yaw + st.buildYaw); buildGhost(st.build, p, look.yaw + st.buildYaw + (st.build === 'ladder' ? 0 : 0), ok); st.buildPos = p; st.buildOk = ok;
-  if (ctl.fire && ok && st.fireT <= 0) { place(st.build, p, look.yaw + st.buildYaw); INV[kind.res] -= kind.cost; st.fireT = .6; ctl.fire = st.fireBtn = input.fire = false; buildBar(); } }
+function aimPoint() {   // точка, куда смотрит прицел (не дальше 4,5 м по земле)
+  const o = camera.position.clone(), d = camera.getWorldDirection(new V3()); let t = 6; const h = rayCols(o, d, 6, false); if (h) t = h.t - .04;
+  for (let k = .4; k < t; k += .2) { const q = o.clone().addScaledVector(d, k); if (q.y < groundAt(q.x, q.z, q.y)) { t = k; break; } }
+  const p = o.addScaledVector(d, t), f = new V3(d.x, 0, d.z).normalize(), fl = (p.x - P.pos.x) * f.x + (p.z - P.pos.z) * f.z;
+  if (fl < 1.4) p.addScaledVector(f, 1.4 - fl); if (fl > 4.5) p.addScaledVector(f, 4.5 - fl); return p;
+}
+function buildTick() { if (!st.build) { hideGhost(); return; }
+  const d = camera.getWorldDirection(new V3()), fwd = new V3(d.x, 0, d.z).normalize(), sn = snapBuild(st.build, aimPoint(), fwd, P.pos.y, st.buildYaw);
+  const K = BUILD.kinds.find(k => k.id === st.build), ok = sn.ok && INV[K.res] >= K.cost; buildGhost(st.build, sn.pos, sn.yaw, ok); st.buildOk = ok;
+  if (ctl.fire && ok && st.fireT <= 0) { place(st.build, sn); INV[K.res] -= K.cost; st.fireT = K.grid ? .3 : .6; if (!K.grid) ctl.fire = st.fireBtn = input.fire = false; buildBar(); }
+  else if (ctl.fire && !ok && st.fireT <= 0 && INV[K.res] < K.cost) { tip('Не хватает материалов', 1.2); st.fireT = .8; } }
 function buildBar() { const bb = $('#buildBar'), on = !!st.build; bb.hidden = !on; for (const id of ['#bGren', '#bReload', '#bAds', '#bFireL', '#slots', '#ammo', '#bAct', '#bProne']) $(id).classList.toggle('bhide', on); $('#bRot').hidden = $('#bBX').hidden = !on; $('#bBuild').classList.toggle('hot', on);
   if (!on) { $('#tFire').textContent = 'ОГОНЬ'; return; } $('#tFire').textContent = 'ПОСТАВИТЬ';
-  bb.replaceChildren(...BUILD.kinds.map(k => { const b = document.createElement('button'); b.className = st.build === k.id ? 'sel' : ''; b.textContent = `${k.name} · ${Math.floor(INV[k.res] / k.cost)}`; b.addEventListener('pointerdown', e => { e.stopPropagation(); st.build = k.id; buildBar(); }); return b; }),
+  bb.replaceChildren(...BUILD.kinds.map(k => { const b = document.createElement('button'); b.className = st.build === k.id ? 'sel' : ''; b.textContent = `${k.name} ${Math.floor(INV[k.res] / k.cost)}`; b.addEventListener('pointerdown', e => { e.stopPropagation(); st.build = k.id; buildBar(); }); return b; }),
   ); }
 
 // ---------- звуки ----------
@@ -472,6 +480,28 @@ function bindUI() {
   bindBtn($('#bJump'), { tap: () => jumpBtn(), down: () => st.upBtn = true, up: () => st.upBtn = false });
   bindBtn($('#bCrouch'), { tap: () => crouchBtn(), down: () => st.downBtn = true, up: () => st.downBtn = false });
   bindBtn($('#bProne'), { tap: proneBtn }); bindBtn($('#bReload'), { tap: reload }); bindBtn($('#bGren'), { tap: throwGren }); bindBtn($('#bAct'), { tap: doAct });
+  bindBtn($('#bView'), { tap: () => { st.fpp = !st.fpp; store.set('para-fpp', st.fpp ? '1' : '0'); $('#bView .t').textContent = st.fpp ? '1-е лицо' : '3-е лицо'; } }); $('#bView .t').textContent = st.fpp ? '1-е лицо' : '3-е лицо';
   bindBtn($('#bBuild'), { tap: toggleBuild }); bindBtn($('#bRot'), { tap: () => { st.buildYaw += Math.PI / 4; audio.play('sw', { g: .4 }); } }); bindBtn($('#bBX'), { tap: () => { if (st.build) toggleBuild(); } }); bindBtn($('#bBag'), { tap: openBag }); bindBtn($('#bPause'), { tap: pause });
-  mapHit();
+  mapHit(); applyLayout(); addEventListener('resize', applyLayout);
 }
+// ---------- настройка кнопок: перетащить, размер, прозрачность ----------
+const EDIT_IDS = ['bFire', 'bFireL', 'bAds', 'bJump', 'bCrouch', 'bProne', 'bReload', 'bGren', 'bAct', 'bBuild', 'bView', 'bBag', 'bPause', 'joy', 'slots'];
+const ED = { on: false, sel: null, drag: null, L: {} };
+function loadLayout() { try { return JSON.parse(store.get('para-layout', '{}')) || {}; } catch { return {}; } }
+function applyLayout() { const L = ED.on ? ED.L : loadLayout(); for (const id of EDIT_IDS) { const el = document.getElementById(id), o = L[id]; if (!el) continue;
+  if (!o) { for (const k of ['left', 'top', 'right', 'bottom', 'transform', 'opacity']) el.style[k] = ''; continue; }
+  Object.assign(el.style, { left: o.l * innerWidth + 'px', top: o.t * innerHeight + 'px', right: 'auto', bottom: 'auto', transform: `scale(${o.s ?? 1})`, transformOrigin: 'center', opacity: o.o ?? '' }); } }
+function openLayout() { $('#pauseScr').hidden = true; ED.on = true; ED.L = loadLayout(); ED.hid = EDIT_IDS.map(id => [id, document.getElementById(id).hidden]); for (const id of EDIT_IDS) { const el = document.getElementById(id); el.hidden = false; el.classList.remove('bhide'); } $('#edit').hidden = false; ED.sel = null; edLabel(); }
+function closeLayout(save) { if (save) store.set('para-layout', JSON.stringify(ED.L)); ED.on = false; for (const [id, h] of ED.hid) document.getElementById(id).hidden = h; for (const id of EDIT_IDS) document.getElementById(id).classList.remove('esel'); $('#edit').hidden = true; applyLayout(); buildBar(); $('#pauseScr').hidden = false; }
+function edLabel() { const n = { bFire: 'Огонь', bFireL: 'Огонь слева', bAds: 'Прицел', bJump: 'Прыжок', bCrouch: 'Присесть', bProne: 'Лечь', bReload: 'Перезарядка', bGren: 'Граната', bAct: 'Действие', bBuild: 'Стройка', bView: 'Вид', bBag: 'Рюкзак', bPause: 'Пауза', joy: 'Джойстик', slots: 'Слоты оружия' };
+  const o = ED.sel && ED.L[ED.sel]; $('#edName').textContent = ED.sel ? `${n[ED.sel]} · размер ${Math.round((o?.s ?? 1) * 100)}% · видимость ${Math.round((o?.o ?? 1) * 100)}%` : 'Нажмите на кнопку и перетащите её'; for (const id of EDIT_IDS) document.getElementById(id).classList.toggle('esel', id === ED.sel); }
+function edEntry(id) { if (!ED.L[id]) { const el = document.getElementById(id), r = el.getBoundingClientRect(); ED.L[id] = { l: r.left / innerWidth, t: r.top / innerHeight, s: 1, o: 1 }; } return ED.L[id]; }
+{ const ov = document.getElementById('edit');
+  ov.addEventListener('pointerdown', e => { if (e.target.closest('.edbar')) return; let hit = null; for (const id of [...EDIT_IDS].reverse()) { const r = document.getElementById(id).getBoundingClientRect(); if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) { hit = id; break; } }
+    ED.sel = hit; if (hit) { const o = edEntry(hit); ED.drag = { x: e.clientX, y: e.clientY, l: o.l, t: o.t }; try { ov.setPointerCapture(e.pointerId); } catch {} } edLabel(); });
+  ov.addEventListener('pointermove', e => { if (!ED.drag || !ED.sel) return; const o = ED.L[ED.sel]; o.l = clamp(ED.drag.l + (e.clientX - ED.drag.x) / innerWidth, 0, .97); o.t = clamp(ED.drag.y !== undefined ? ED.drag.t + (e.clientY - ED.drag.y) / innerHeight : o.t, 0, .95); applyLayout(); });
+  const up = () => ED.drag = null; ov.addEventListener('pointerup', up); ov.addEventListener('pointercancel', up);
+  const adj = (k, d, lo, hi) => { if (!ED.sel) return; const o = edEntry(ED.sel); o[k] = clamp(Math.round(((o[k] ?? 1) + d) * 100) / 100, lo, hi); applyLayout(); edLabel(); };
+  $('#edSm').addEventListener('click', () => adj('s', -.1, .5, 2)); $('#edSp').addEventListener('click', () => adj('s', .1, .5, 2)); $('#edOm').addEventListener('click', () => adj('o', -.15, .2, 1)); $('#edOp').addEventListener('click', () => adj('o', .15, .2, 1));
+  $('#edReset').addEventListener('click', () => { ED.L = {}; applyLayout(); edLabel(); }); $('#edDone').addEventListener('click', () => closeLayout(true)); $('#edCancel').addEventListener('click', () => closeLayout(false));
+  $('#pLayout').addEventListener('click', openLayout); }

@@ -43,7 +43,7 @@ export function collide(p, rad, h) {
   }
 }
 // опора под ногами: крыши боксов (ящики, мешки), земля
-export function groundAt(x, z, y = 99) { let g = hAt(x, z); for (const c of colsNear(x, z, .3)) if (x > c.min.x - .2 && x < c.max.x + .2 && z > c.min.z - .2 && z < c.max.z + .2 && c.max.y <= y + .45 && c.max.y > g) g = c.max.y; return g; }
+export function groundAt(x, z, y = 99) { let g = hAt(x, z); const rp = BUILD.ramps.length ? rampAt(x, z, y) : null; if (rp !== null && rp > g) g = rp; for (const c of colsNear(x, z, .3)) if (x > c.min.x - .2 && x < c.max.x + .2 && z > c.min.z - .2 && z < c.max.z + .2 && c.max.y <= y + .45 && c.max.y > g) g = c.max.y; return g; }
 // луч: ближайшее пересечение с боксами (seeThru — пропускать решётки для видимости и пуль)
 const _inv = new V3();
 export function rayCols(o, d, maxT, seeThru = true) {
@@ -266,35 +266,77 @@ export function tunDig(dt, yaw, pitch, speed, who) {
   return 'dig';
 }
 
-// ---------- стройка ----------
+// ---------- стройка: сетка 2,2 м, этажи по 2,4 м — всё стыкуется ----------
+export const GRID = 2.2, LH = 2.4;
 export const BUILD = { kinds: [
-  { id: 'wall', name: 'Стена из досок', cost: 4, res: 'planks', size: [2.2, 2.4, .18] },
-  { id: 'bags', name: 'Мешки с песком', cost: 1, res: 'bags', size: [1.8, .9, .6] },
-  { id: 'ladder', name: 'Лестница 6 м', cost: 1, res: 'ladder', size: [.6, 6, .12] },
-  { id: 'crate', name: 'Ящик', cost: 2, res: 'planks', size: [1, 1, 1] }], placed: [] };
-let ghost = null;
+  { id: 'wall', name: 'Стена', cost: 4, res: 'planks', grid: 'edge' },
+  { id: 'door', name: 'Проём', cost: 3, res: 'planks', grid: 'edge' },
+  { id: 'floor', name: 'Пол', cost: 4, res: 'planks', grid: 'cell' },
+  { id: 'ramp', name: 'Пандус', cost: 5, res: 'planks', grid: 'cell' },
+  { id: 'bags', name: 'Мешки', cost: 1, res: 'bags', size: [1.8, .9, .6] },
+  { id: 'crate', name: 'Ящик', cost: 2, res: 'planks', size: [1, 1, 1] },
+  { id: 'ladder', name: 'Лестница', cost: 1, res: 'ladder', size: [.6, 6, .12] }], placed: [], occ: new Map(), ramps: [] };
+let ghost = null, woodB = null, woodD = null, steelB = null;
+const plankWall = (g, w, h, x0 = -w / 2, y0 = 0, gapX = null) => { // доски вертикально, две поперечины, стойки по краям
+  const n = Math.round(w / .22); for (let i = 0; i < n; i++) { const x = x0 + (i + .5) * w / n; if (gapX && x > gapX[0] && x < gapX[1] && y0 < 2.1) continue; const p = new THREE.Mesh(new THREE.BoxGeometry(w / n - .012, h, .05), i % 3 ? woodB : woodD); p.position.set(x, y0 + h / 2, 0); g.add(p); }
+};
 export function buildMesh(kind, ok = true, preview = false) {
-  const g = new THREE.Group(), wood = triMat('wood_planks', .8), steel = new THREE.MeshStandardMaterial({ color: 0x5a5e62, metalness: .7, roughness: .5 });
-  if (kind === 'wall') { for (let i = 0; i < 9; i++) { const p = new THREE.Mesh(new THREE.BoxGeometry(.24, 2.4, .05), wood); p.position.set(-1 + i * .25, 1.2, 0); g.add(p); } for (const y of [.4, 2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(2.2, .14, .06), wood); b.position.set(0, y, .06); g.add(b); } }
+  if (!woodB) { woodB = triMat('wood_planks', .9); woodD = triMat('wood_planks', .9, { color: 0xc9b8a0 }); steelB = new THREE.MeshStandardMaterial({ color: 0x5a5e62, metalness: .7, roughness: .5 }); }
+  const g = new THREE.Group(), B = (w, h, d, x, y, z, m = woodB, rx = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.x = rx; g.add(o); return o; };
+  if (kind === 'wall' || kind === 'door') { const W = GRID, gap = kind === 'door' ? [-.55, .55] : null;
+    if (gap) { plankWall(g, W, LH - 2.1, -W / 2, 2.1); for (const [a, b] of [[-W / 2, -.55], [.55, W / 2]]) { const n = Math.round((b - a) / .22); for (let i = 0; i < n; i++) { const p = new THREE.Mesh(new THREE.BoxGeometry((b - a) / n - .012, 2.1, .05), i % 3 ? woodB : woodD); p.position.set(a + (i + .5) * (b - a) / n, 1.05, 0); g.add(p); } } B(.12, 2.12, .12, -.6, 1.06, 0, woodD); B(.12, 2.12, .12, .6, 1.06, 0, woodD); B(1.32, .12, .12, 0, 2.12, 0, woodD); }
+    else plankWall(g, W, LH);
+    for (const y of [.35, LH - .35]) B(W, .12, .06, 0, y, .055, woodD); for (const x of [-W / 2 + .05, W / 2 - .05]) B(.1, LH, .1, x, LH / 2, 0, woodD); }
+  if (kind === 'floor') { for (let i = 0; i < 10; i++) B(GRID / 10 - .01, .06, GRID, -GRID / 2 + (i + .5) * GRID / 10, -.03, 0, i % 3 ? woodB : woodD); for (const z of [-GRID / 2 + .1, 0, GRID / 2 - .1]) B(GRID, .1, .1, 0, -.11, z, woodD); }
+  if (kind === 'ramp') { const L = Math.hypot(GRID, LH), a = Math.atan2(LH, GRID); const r = new THREE.Group(); r.rotation.x = a; r.position.set(0, 0, GRID / 2); g.add(r);
+    for (let i = 0; i < 12; i++) { const p = new THREE.Mesh(new THREE.BoxGeometry(GRID - .04, .05, L / 12 - .015), i % 3 ? woodB : woodD); p.position.set(0, .03, -(i + .5) * L / 12); r.add(p); }
+    for (const x of [-GRID / 2 + .06, GRID / 2 - .06]) { const sgr = new THREE.Mesh(new THREE.BoxGeometry(.1, .18, L), woodD); sgr.position.set(x, -.06, -L / 2); r.add(sgr); } B(.1, LH, .1, -GRID / 2 + .06, LH / 2, -GRID / 2 + .06, woodD); B(.1, LH, .1, GRID / 2 - .06, LH / 2, -GRID / 2 + .06, woodD); }
   if (kind === 'bags') { const bm = new THREE.MeshStandardMaterial({ map: tex('terlenka_diff', 1), color: 0xa89a74, roughness: 1 }); for (let r = 0; r < 3; r++) for (let i = 0; i < 4 - (r % 2); i++) { const b = new THREE.Mesh(new THREE.CapsuleGeometry(.14, .3, 4, 8).rotateZ(Math.PI / 2).scale(1, .75, 1.6), bm); b.position.set(-.66 + i * .44 + (r % 2) * .22, .14 + r * .28, 0); g.add(b); } }
-  if (kind === 'ladder') { for (const x of [-.25, .25]) { const s = new THREE.Mesh(new THREE.BoxGeometry(.06, 6, .08), wood); s.position.set(x, 3, 0); g.add(s); } for (let k = 0; k < 18; k++) { const r = new THREE.Mesh(new THREE.CylinderGeometry(.025, .025, .5, 6).rotateZ(Math.PI / 2), steel); r.position.set(0, .3 + k * .32, 0); g.add(r); } }
-  if (kind === 'crate') { const c = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), wood); c.position.y = .5; g.add(c); }
-  g.traverse(o => { if (o.isMesh) { o.castShadow = !preview; o.receiveShadow = true; if (preview) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = .55; o.material.emissive = new THREE.Color(ok ? 0x2a6a2a : 0x8a1a1a); } } });
+  if (kind === 'ladder') { for (const x of [-.25, .25]) B(.06, 6, .08, x, 3, 0); for (let k = 0; k < 18; k++) { const r = new THREE.Mesh(new THREE.CylinderGeometry(.025, .025, .5, 6).rotateZ(Math.PI / 2), steelB); r.position.set(0, .3 + k * .32, 0); g.add(r); } }
+  if (kind === 'crate') { B(1, 1, 1, 0, .5, 0); for (const y of [.05, .95]) B(1.02, .08, 1.02, 0, y, 0, woodD); }
+  g.traverse(o => { if (o.isMesh) { o.castShadow = !preview; o.receiveShadow = true; if (preview) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = .5; o.material.depthWrite = false; o.material.emissive = new THREE.Color(ok ? 0x2a7a3a : 0x9a1a1a); } } });
   return g;
 }
 export function buildGhost(kind, pos, yaw, ok) { if (ghost && ghost.userData.kind !== kind + ok) { scene.remove(ghost); ghost = null; } if (!ghost) { ghost = buildMesh(kind, ok, true); ghost.userData.kind = kind + ok; scene.add(ghost); } ghost.position.copy(pos); ghost.rotation.y = yaw; ghost.visible = true; }
 export function hideGhost() { if (ghost) ghost.visible = false; }
-export function canPlace(kind, pos, yaw) { const s = BUILD.kinds.find(k => k.id === kind).size, r = Math.max(s[0], s[2]) / 2; for (const c of colsNear(pos.x, pos.z, r + .2)) { if (c.tree || kind === 'ladder') continue; if (pos.x + r * .7 > c.min.x && pos.x - r * .7 < c.max.x && pos.z + r * .7 > c.min.z && pos.z - r * .7 < c.max.z && pos.y < c.max.y - .1) return false; } return true; }
-export function place(kind, pos, yaw) {
-  const g = buildMesh(kind); g.position.copy(pos); g.rotation.y = yaw; scene.add(g); const s = BUILD.kinds.find(k => k.id === kind).size;
-  const c = Math.abs(Math.cos(yaw)), sn = Math.abs(Math.sin(yaw)), hx = (s[0] * c + s[2] * sn) / 2, hz = (s[0] * sn + s[2] * c) / 2;
-  const o = { kind, mesh: g, pos: pos.clone(), yaw };
-  if (kind !== 'ladder') o.col = addCol(new V3(pos.x - hx, pos.y, pos.z - hz), new V3(pos.x + hx, pos.y + s[1], pos.z + hz), { built: true, mesh: g, low: kind === 'bags' || kind === 'crate' });
+// куда встанет деталь: по точке прицела, направлению взгляда и уже построенному рядом
+export function snapBuild(kind, aim, fwd, standY, extraYaw = 0) {
+  const K = BUILD.kinds.find(k => k.id === kind);
+  if (!K.grid) { const p = aim.clone(); p.x = Math.round(p.x * 4) / 4; p.z = Math.round(p.z * 4) / 4; p.y = groundAt(p.x, p.z, aim.y + .5); const yaw = Math.atan2(-fwd.x, -fwd.z) + extraYaw; return { pos: p, yaw, ok: canFree(kind, p) }; }
+  const ix = Math.floor(aim.x / GRID), iz = Math.floor(aim.z / GRID), cx = (ix + .5) * GRID, cz = (iz + .5) * GRID;
+  // основание: как у соседних построек (чтобы этажи совпадали), иначе — земля
+  let base = null; for (const o of BUILD.placed) if (o.grid && Math.abs(o.ix - ix) <= 1 && Math.abs(o.iz - iz) <= 1) { base = o.base; break; }
+  if (base === null) base = Math.round(Math.max(hAt(cx, cz), hAt(ix * GRID, iz * GRID), hAt((ix + 1) * GRID, (iz + 1) * GRID)) * 10) / 10;
+  const minL = Math.max(0, Math.round((standY - base) / LH));
+  let lvl = kind === 'floor' ? Math.round((aim.y - base) / LH) : Math.floor((aim.y - base + .2) / LH); lvl = clamp(Math.max(lvl, kind === 'floor' ? 0 : minL), 0, 4);
+  const y = base + lvl * LH, ax = Math.abs(fwd.x) > Math.abs(fwd.z);
+  let pos, yaw, key;
+  if (K.grid === 'edge') { if (ax) { const e = aim.x / GRID - ix < .5 ? ix : ix + 1; pos = new V3(e * GRID, y, cz); yaw = Math.PI / 2; key = `x${e}:${iz}:${lvl}`; } else { const e = aim.z / GRID - iz < .5 ? iz : iz + 1; pos = new V3(cx, y, e * GRID); yaw = 0; key = `z${ix}:${e}:${lvl}`; } }
+  else { pos = new V3(cx, y, cz); key = `c${kind === 'floor' ? 'f' : 'r'}${ix}:${iz}:${lvl}`;
+    yaw = kind === 'ramp' ? (ax ? (fwd.x > 0 ? -Math.PI / 2 : Math.PI / 2) : (fwd.z > 0 ? Math.PI : 0)) + Math.round(extraYaw / (Math.PI / 2)) * Math.PI / 2 : 0; }
+  let ok = !BUILD.occ.has(key);
+  if (ok) { const hx = K.grid === 'edge' ? (ax ? .15 : GRID / 2 - .1) : GRID / 2 - .15, hz = K.grid === 'edge' ? (ax ? GRID / 2 - .1 : .15) : GRID / 2 - .15;
+    for (const c of colsNear(pos.x, pos.z, GRID)) { if (c.built || c.tree && K.grid !== 'cell') continue; if (pos.x + hx > c.min.x && pos.x - hx < c.max.x && pos.z + hz > c.min.z && pos.z - hz < c.max.z && y + (kind === 'floor' ? .05 : LH - .1) > c.min.y && y + .1 < c.max.y) { ok = false; break; } } }
+  return { pos, yaw, ok, key, ix, iz, lvl, base };
+}
+function canFree(kind, pos) { const s = BUILD.kinds.find(k => k.id === kind).size, r = Math.max(s[0], s[2]) / 2; for (const c of colsNear(pos.x, pos.z, r + .2)) { if (c.tree || kind === 'ladder') continue; if (pos.x + r * .7 > c.min.x && pos.x - r * .7 < c.max.x && pos.z + r * .7 > c.min.z && pos.z - r * .7 < c.max.z && pos.y < c.max.y - .1) return false; } return true; }
+export function place(kind, sn) {
+  const { pos, yaw } = sn, g = buildMesh(kind); g.position.copy(pos); g.rotation.y = yaw; scene.add(g);
+  const o = { kind, mesh: g, pos: pos.clone(), yaw, cols: [], grid: !!sn.key, ix: sn.ix, iz: sn.iz, lvl: sn.lvl, base: sn.base, key: sn.key };
+  const col = (x0, x1, y0, y1, z0, z1, low = false) => { const c = addCol(new V3(x0, y0, z0), new V3(x1, y1, z1), { built: true, mesh: g, low, hp: 70, piece: o }); o.cols.push(c); return c; };
+  const H = GRID / 2, T = .11, y = pos.y, ax = Math.abs(Math.sin(yaw)) > .5;
+  if (kind === 'wall') ax ? col(pos.x - T, pos.x + T, y, y + LH, pos.z - H, pos.z + H) : col(pos.x - H, pos.x + H, y, y + LH, pos.z - T, pos.z + T);
+  if (kind === 'door') { for (const [a, b] of [[-H, -.55], [.55, H]]) ax ? col(pos.x - T, pos.x + T, y, y + LH, pos.z + a, pos.z + b) : col(pos.x + a, pos.x + b, y, y + LH, pos.z - T, pos.z + T); ax ? col(pos.x - T, pos.x + T, y + 2.1, y + LH, pos.z - .55, pos.z + .55) : col(pos.x - .55, pos.x + .55, y + 2.1, y + LH, pos.z - T, pos.z + T); }
+  if (kind === 'floor') col(pos.x - H, pos.x + H, y - .14, y + .02, pos.z - H, pos.z + H, true);
+  if (kind === 'ramp') { o.dir = new V3(-Math.sin(yaw), 0, -Math.cos(yaw)); BUILD.ramps.push(o); }
+  if (kind === 'bags' || kind === 'crate') { const s = BUILD.kinds.find(k => k.id === kind).size, c = Math.abs(Math.cos(yaw)), sn2 = Math.abs(Math.sin(yaw)), hx = (s[0] * c + s[2] * sn2) / 2, hz = (s[0] * sn2 + s[2] * c) / 2; col(pos.x - hx, pos.x + hx, y, y + s[1], pos.z - hz, pos.z + hz, true); }
+  if (o.key) BUILD.occ.set(o.key, o);
   BUILD.placed.push(o); audio.play(kind === 'bags' ? pick('land1', 'land2') : 'wooddrop', { g: .8, pos, ref: 6 }); audio.play('lever2', { g: .4, rate: .8, at: .2, pos, ref: 6 });
   return o;
 }
+// высота пандуса под ногами
+export function rampAt(x, z, y) { let best = null; for (const r of BUILD.ramps) { if (r.dead) continue; const dx = x - r.pos.x, dz = z - r.pos.z, u = dx * r.dir.x + dz * r.dir.z, v = Math.abs(dx * r.dir.z - dz * r.dir.x); if (Math.abs(u) > GRID / 2 || v > GRID / 2) continue; const h = r.pos.y + (u / GRID + .5) * LH; if (h <= y + .7 && (best === null || h > best)) best = h; } return best; }
 
-// ---------- разрушение: С4, РПГ, гранаты ----------
 // ---------- разрушения ----------
 const decG = new THREE.CircleGeometry(1, 12), holeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(10,8,6,1)'); g.addColorStop(.35, 'rgba(30,26,22,.9)'); g.addColorStop(.6, 'rgba(70,64,56,.5)'); g.addColorStop(1, 'rgba(90,84,76,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); for (let i = 0; i < 6; i++) { x.strokeStyle = 'rgba(20,18,16,.6)'; x.lineWidth = 1.2; x.beginPath(); x.moveTo(32, 32); let a = Math.random() * 6.3, px = 32, py = 32; for (let k = 0; k < 5; k++) { a += (Math.random() - .5) * .8; px += Math.cos(a) * 5; py += Math.sin(a) * 5; x.lineTo(px, py); } x.stroke(); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 const decals = { hole: new THREE.InstancedMesh(decG, new THREE.MeshStandardMaterial({ map: holeTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: 1 }), 700), scorch: new THREE.InstancedMesh(decG, new THREE.MeshStandardMaterial({ map: holeTex, transparent: true, opacity: .85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: 1, color: 0x9a9088 }), 160), i: { hole: 0, scorch: 0 } };
@@ -320,6 +362,7 @@ export function updDebris(dt) {
   for (const t of towers) if (t.dead && t.fall < 1) { t.fall = Math.min(1, t.fall + dt * (.4 + t.fall * 1.6)); const a = t.fall * t.fall * 1.45; t.g.rotation.set(t.dir.z * a, 0, -t.dir.x * a); if (t.fall >= 1) { audio.play('rumble', { g: 1, rate: .9, pos: new V3(t.x, 0, t.z), ref: 30 }); for (let i = 0; i < 10; i++) fx('dust', new V3(t.x + t.dir.x * 6, .5, t.z + t.dir.z * 6), 4, 4, new V3(R2() * 4, 1, R2() * 4), 0xa69e90); } }
 }
 function destroySeg(c, from) {
+  if (c.piece) { for (const k of c.piece.cols) k.alive = false; c.piece.dead = true; if (c.piece.key) BUILD.occ.delete(c.piece.key); }
   c.alive = false; if (c.mesh) c.mesh.visible = false; for (const e of c.extra || []) e.visible = false;
   const ctr = new V3().addVectors(c.min, c.max).multiplyScalar(.5), vol = (c.max.x - c.min.x) * (c.max.y - c.min.y) * (c.max.z - c.min.z);
   const mat = c.built ? triMat('wood_planks', .8) : c.bars ? M.steel : c.door || c.gate ? M.door : c.mesh?.material || M.conc;
