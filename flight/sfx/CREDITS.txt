@@ -4,3 +4,8 @@
   boom1, boom2 — gren_strong_explosion1/2; boom_big — rocket_strong_explosion.
 Раскат: wyzowl/sfx-kit, cinematic-thunder-big — CC0 1.0.
 Все файлы обрезаны, сведены в моно, нормализованы по громкости.
+Выстрел «Мухи», полёт ракеты, АГС, отскок гранаты: Warfork Free Soundpacks, cc0 — CC0 1.0.
+Пролёт осколков (flyby1-6): blkpanfa/sidekick-sounds (crossbow bolt passby) — CC0 1.0.
+Фон, шаги, гильзы, стекло, металл, затворы, моторы, птицы, гараж (amb_*, step*, shell*, glass*, metal*, lever*, gear*, eng_*, servo, birds*, garage, whoosh, switch, wooddrop, metaldrop):
+  Oculus Audio Pack 1, Meta Platforms (github.com/facebookincubator/Meta-open-sound) — CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+Все звуки в игре — записи; синтез не используется (кроме электронного тона головки «Иглы» и радиошума видеоканала FPV).
