@@ -35,7 +35,7 @@ export function buildPlane() {
   const ramp = new THREE.Group(); ramp.position.set(0, -1.45, L / 2); g.add(ramp); add(ramp, new THREE.BoxGeometry(3.4, .15, 5), triMat('painted_metal_shutter', .5, { metal: .5, color: 0x6a6e62 }), 0, 0, 2.5); PLANE.ramp = ramp; ramp.rotation.x = -.95;
   const door = add(g, new THREE.BoxGeometry(4.2, .1, 4), skin, 0, 1.4, L / 2 + 2, .95, 0, 0); PLANE.door = door;
   // места десантников на скамьях (левый борт)
-  for (let i = 0; i < 4; i++) PLANE.seats.push(new V3(i % 2 ? 1.5 : -1.5, -1.24, -2 + Math.floor(i / 2) * 2.4 + (i % 2) * .8));
+  for (let i = 0; i < 4; i++) PLANE.seats.push(new V3(i % 2 ? 1.58 : -1.58, -1.4, -2 + Math.floor(i / 2) * 2.4 + (i % 2) * .8));
   g.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
   scene.add(g);
 }

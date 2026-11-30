@@ -131,6 +131,7 @@ export class Char {
   constructor(look, name = '') {
     this.look = look; this.name = name; this.root = SU.clone(A.soldier.scene); this.g = new THREE.Group(); this.g.add(this.root); scene.add(this.g);
     this.root.traverse(o => { if (o.isSkinnedMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; if (o.name.includes('SuperHero')) o.material = dress(o.material, look); } });
+    this.root.rotation.y = Math.PI;   // модель смотрит в +z, а у нас «вперёд» — это −z
     this.g.updateMatrixWorld(true); this.bones = gear(this.root, look);
     this.mixer = new THREE.AnimationMixer(this.root); this.acts = {}; this.cur = { L: null, U: null, F: null };
     this.pos = this.g.position; this.yaw = 0; this.vel = new V3(); this.hp = 100; this.alive = true; this.stance = 'stand'; this.h = 1.8; this.weapon = null; this.gunMesh = null;
