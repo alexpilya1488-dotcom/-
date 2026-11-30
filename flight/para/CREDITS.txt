@@ -13,3 +13,7 @@
   Выстрелы, взрывы и прочее — общая папка sfx/ (см. sfx/CREDITS.txt).
 Модели самолёта, вертолёта, парашюта, тюрьмы и леса собраны в коде из геометрии с этими текстурами.
   ПБ (пистолет с глушителем): Marvel Suppressed .22 Handgun — The Free Firearm Sound Library, CC0 1.0.
+Вертолёт: «AH-64E Apache "Guardian"» — Jeyhun1985 (sketchfab.com/Jeyhun1985), CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+  Облегчённая версия (LOD) из проекта github.com/simlexx-k/rotorfrontier: упрощена геометрия, текстуры WebP 256 px. Винты вращаются отдельно (в коде).
+  Звук винта: qubodup — «Helicopter Rotor Loop» (freesound 187681), CC0 1.0. Пушка 30 мм: AVW — «A collection of gun sounds» (opengameart), CC BY 3.0, обработано.
+Интерьеры зданий, мебель и двери собраны в коде из геометрии с текстурами Poly Haven.

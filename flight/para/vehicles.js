@@ -86,7 +86,23 @@ export function buildHeli() {
   const tail = new THREE.Group(); tail.position.set(.35, 4.2, 16.6); g.add(tail); for (let b = 0; b < 3; b++) { const bl = add(tail, new THREE.BoxGeometry(.06, 1.7, .22), dark, 0, 0, 0); bl.geometry.translate(0, .85, 0); bl.rotation.x = b / 3 * Math.PI * 2; } HELI.tail = tail;
   HELI.pos.set(LZ.x, hAt(LZ.x, LZ.z) + .05, LZ.z); HELI.yaw = .7; g.position.copy(HELI.pos); g.rotation.y = HELI.yaw; scene.add(g);
 }
+// AH-64E Apache (модель Jeyhun1985, CC BY 4.0): нормировка по диаметру винта 14,6 м, нос к −z, лопасти — на свои оси
+const MAIN_P = ['mesh_639_', 'mesh_640_', 'mesh_647_', 'mesh_658_'], TAIL_P = ['mesh_449_', 'mesh_494_', 'mesh_556_', 'mesh_577_'];
+export function useApache(gltf) {
+  const g = HELI.g; for (const ch of [...g.children]) g.remove(ch); g.position.set(0, 0, 0); g.rotation.set(0, 0, 0); g.updateMatrixWorld(true);
+  const src = gltf.scene, mount = new THREE.Group(); mount.add(src); g.add(mount); src.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(src), size = bb.getSize(new V3()), ctr = bb.getCenter(new V3()), s = 14.6 / size.z;
+  src.position.copy(ctr).negate(); mount.scale.setScalar(s); mount.rotation.y = -Math.PI / 2; mount.position.y = size.y * s / 2 - .05; g.updateMatrixWorld(true);
+  const main = [], tail = []; src.traverse(o => { if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = true; if (MAIN_P.some(p => o.name.startsWith(p))) main.push(o); else if (TAIL_P.some(p => o.name.startsWith(p))) tail.push(o); });
+  const hub = list => { const b = new THREE.Box3(); for (const m of list) b.expandByObject(m); return g.worldToLocal(b.getCenter(new V3())); };
+  if (main.length === 4) { const r = new THREE.Group(); r.position.copy(hub(main)); g.add(r); for (const m of main) r.attach(m); HELI.rotor = r; } else HELI.rotor = new THREE.Group();
+  if (tail.length === 4) { const r = new THREE.Group(); r.position.copy(hub(tail)); g.add(r); for (const m of tail) r.attach(m); HELI.tail = r; } else HELI.tail = new THREE.Group();
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(7.3, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })); disc.position.copy(HELI.rotor.position); g.add(disc); HELI.disc = disc;
+  const full = new THREE.Box3().setFromObject(mount); full.applyMatrix4(new THREE.Matrix4().copy(g.matrixWorld).invert());
+  HELI.gun = new V3(0, full.min.y + .55, full.min.z + (full.max.z - full.min.z) * .2); HELI.door.set(2.4, 0, full.min.z + (full.max.z - full.min.z) * .3); HELI.apache = true;
+  g.position.copy(HELI.pos); g.rotation.y = HELI.yaw;
+}
 export function heliTick(dt) {
-  HELI.rotor.rotation.y += dt * (6 + HELI.rpm * 24); HELI.tail.rotation.x += dt * (20 + HELI.rpm * 60); HELI.disc.material.opacity = clamp(HELI.rpm * .12, .02, .1);
+  HELI.rotor.rotation.y += dt * (6 + HELI.rpm * 24); HELI.tail.rotation.x += dt * (20 + HELI.rpm * 60); HELI.disc.material.opacity = clamp((HELI.rpm - .3) * .14, 0, .1);
   HELI.g.position.copy(HELI.pos); HELI.g.rotation.set(HELI.pitch, HELI.yaw, HELI.roll, 'YXZ');
 }

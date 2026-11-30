@@ -1,20 +1,21 @@
 // режим «Десант: побег» — сценарий, игрок, управление, интерфейс
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { renderer, scene, camera, V3, clamp, lerp, R2, $, store, A, loadAssets, audio, pick, input, bindJoy, bindLook, bindBtn, FX, fx, updFx, boom, resize, applyQ, Q, sunFollow, ov2, hemi, sun } from './core.js';
-import { buildWorld, hAt, groundAt, collide, rayCols, colsNear, cols, PR, BLK, CELL, cells, friendCell, inCell, inPrison, LZ, DZ, TUN, tunFloor, tunConstrain, tunStart, tunDig, BUILD, buildGhost, hideGhost, snapBuild, place, breach, segs, holes, damageArea, decal, updDebris, towers, barrels, punchHole } from './world.js';
+import { loadLate, renderer, scene, camera, V3, clamp, lerp, R2, $, store, A, loadAssets, audio, pick, input, bindJoy, bindLook, bindBtn, FX, fx, updFx, boom, resize, applyQ, Q, sunFollow, ov2, hemi, sun } from './core.js';
+import { buildWorld, hAt, groundAt, collide, rayCols, colsNear, cols, PR, BLK, CELL, cells, friendCell, inCell, inPrison, LZ, DZ, TUN, tunFloor, tunConstrain, tunStart, tunDig, BUILD, buildGhost, hideGhost, snapBuild, place, breach, segs, holes, damageArea, decal, updDebris, towers, barrels, punchHole, DOORS, doorsTick, doorNear, setDoor, lamps } from './world.js';
 import { LINES, prepClips, Char, guards, G, spawnGuards, guardsTick, raiseAlarm, followTick, trail, pushTrail, rayChar, tracer, updTracers, hitFx, makeNoise, updNoise, noise, canSee, rpgModel } from './actors.js';
-import { PLANE, buildPlane, planeTick, toPlane, buildChute, HELI, buildHeli, heliTick } from './vehicles.js';
+import { PLANE, buildPlane, planeTick, toPlane, buildChute, HELI, buildHeli, heliTick, useApache } from './vehicles.js';
 
 const S = { phase: 'menu', t: 0, time: 0, msgT: 0, tipT: 0, end: false, alarmShown: false, stats: { shots: 0, kills: 0 } };
 let P = null, squad = [], friend = null, chute = null;
 const look = { yaw: -Math.PI / 2, pitch: -.1 };
+const HV = { ammo: 600, fireT: 0, hp: 400, shells: [], gunT: 0, exitOk: false };
 const INV = { ak: { mag: 30, res: 150 }, pm: { mag: 8, res: 32 }, rpg: { mag: 1, res: 2 }, c4: 4, gren: 3, med: 2, planks: 80, bags: 12, ladder: 2, drone: 1 };
 const SLOTS = [{ id: 'ak', name: 'АК-74М' }, { id: 'pm', name: 'ПБ с глушителем' }, { id: 'rpg', name: 'РПГ-7' }, { id: 'shovel', name: 'Лопата' }];
 const WP = { ak: { rate: .092, dmg: 34, hip: .024, ads: .0035, mag: 30, reload: 2.3, loud: 170 }, pm: { rate: .28, dmg: 55, hip: .02, ads: .004, mag: 8, reload: 1.8, loud: 9 }, rpg: { rate: 1, mag: 1, reload: 3.4 } };
 const ctl = { mx: 0, my: 0, lookX: 0, lookY: 0, sprint: false };
 const st = { mode: null, drone: null, fpp: store.get('para-fpp', '1') === '1', slot: 0, fireT: 0, reloadT: 0, ads: false, build: null, buildYaw: 0, c4: [], projs: [], grens: [], hitT: 0, spread: 0, dmgT: 0, stepT: 0, digT: 0, act: null, climbT: 0 };
-let lamp = null, vm = null;
+let lamp = null, vm = null, roomL = [];
 const voices = {};
 
 // ---------- загрузка ----------
@@ -22,7 +23,7 @@ const voices = {};
   resize(); applyQ();
   await loadAssets(k => $('#lbar').style.width = (k * 100) + '%');
   prepClips(); $('#loadT').textContent = 'Строю местность…'; await new Promise(r => setTimeout(r, 30));
-  buildWorld(); buildPlane(); buildHeli();
+  buildWorld(); buildPlane(); buildHeli(); loadLate('apache', 'para/apache.glb').then(g => useApache(g)).catch(() => {});
   $('#load').hidden = true; $('#menu').hidden = false; menuCam();
   $('#mQual').textContent = 'Графика: ' + (Q.level ? 'высокая' : 'низкая');
   requestAnimationFrame(loop);
@@ -41,9 +42,10 @@ function start() {
   squad = ['Гром', 'Сокол', 'Кедр'].map((n, i) => { const c = new Char('para', n); c.hold('ak'); return { c, name: n, slot: 2.4 * (i + 1) + 1.2, sector: (i - 1) * .9 + (i === 1 ? Math.PI : 0) }; });
   const fc = friendCell(); friend = { c: new Char('friend', 'Друг'), friend: true, freed: false, slot: 1.4 }; friend.c.pos.set(fc.x1 - 1, 0, fc.side === 'n' ? fc.z0 + 1.3 : fc.z1 - 1.3); friend.c.yaw = fc.side === 'n' ? Math.PI : 0; friend.c.play('F', 'Sitting_Idle_Loop'); friend.c.pos.y = .02;
   spawnGuards();
+  roomL = [0, 1, 2, 3].map(() => { const l = new THREE.PointLight(0xfff0d8, 0, 12, 1.5); scene.add(l); return l; });
   lamp = new THREE.SpotLight(0xfff2dd, 0, 22, .7, .5, 1.4); camera.add(lamp); camera.add(lamp.target); lamp.position.set(.2, -.1, 0); lamp.target.position.set(0, 0, -5);
   vm = new THREE.Group(); camera.add(vm); vm.visible = false;
-  for (const [k, n, ref] of [['cabin', 'cabin', 0], ['wind', 'wind', 0], ['chute', 'chute', 0], ['heli', 'heli', 25], ['field', 'field', 0], ['mavic', 'mavic', 6]]) voices[k] = audio.loopVoice(n, ref);
+  for (const [k, n, ref] of [['cabin', 'cabin', 0], ['wind', 'wind', 0], ['chute', 'chute', 0], ['heli', 'apache', 25], ['field', 'field', 0], ['mavic', 'mavic', 6]]) voices[k] = audio.loopVoice(n, ref);
   buildSlots(); bindUI(); objectives(); msg('Борт в воздухе', 'Через 30 секунд — выброска. Цель — тюрьма, камера друга отмечена на карте.');
 }
 
@@ -69,7 +71,8 @@ function step(dt) {
   input.pressed.clear();
 }
 function render() { audio.listener(); renderer.render(scene, camera); overlay(); }
-const targets = () => [P, ...squad.map(s => s.c), friend && friend.freed ? friend.c : null].filter(Boolean);
+const HT = { alive: true, isHeli: true, stance: 'stand', moving: true, get pos() { return HELI.pos; }, get hidden() { return !G.alarm && HELI.pos.y - hAt(HELI.pos.x, HELI.pos.z) > 60; }, chest: () => HELI.pos.clone().add(new V3(0, 1.5, 0)), head: () => HELI.pos.clone().add(new V3(0, 2, 0)) };
+const targets = () => S.phase === 'heli' ? [HT] : [P, ...squad.map(s => s.c), friend && friend.freed ? friend.c : null].filter(Boolean);
 
 // ---------- ввод ----------
 function readInput(dt) {
@@ -179,6 +182,10 @@ function phaseGround(dt) {
     else { c.play('F', leg, .2, false, rate); } }
   c.update(dt);
   if (st.plantT > 0 && (st.plantT -= dt) <= 0) st.plantDo();
+  if (st.pick) { const k = st.pick; if (Math.hypot(P.pos.x - k.c.center.x, P.pos.z - k.c.center.z) > 1.8) { st.pick = null; tip('Взлом прерван', 1.2); } else { k.t += dt; P.play('F', 'Fixing_Kneeling', .3); if (Math.random() < dt * 2) audio.play('metal1', { g: .25, rate: 1.6 + Math.random() * .4, pos: k.c.center, ref: 4 }); if (Math.random() < dt) makeNoise(P.pos, 7, 'quiet');
+    if (k.t >= 4) { k.c.alive = false; S.slide = S.slide || []; S.slide.push({ m: k.c.mesh, t: 0, dx: 1.35 }); audio.play('unlock', { g: .9 }); audio.play('metaldrop', { g: .5, rate: 1.3, at: .2 }); tip('Решётка открыта', 1.5); st.pick = null; } } }
+  if (S.slide) for (const sl of S.slide) if (sl.t < 1) { const d = Math.min(1 - sl.t, dt * 1.2); sl.t += d; sl.m.position.x += sl.dx * d; }
+  if (S.gate && S.gate.t < 1) { const d = Math.min(1 - S.gate.t, dt * .25); S.gate.t += d; S.gate.c.mesh.position.x += 8.2 * d; }
   if (st.drone) droneTick(dt, dIn); else { weaponTick(dt); digTick(dt, false); buildTick(dt); c4Tick(dt); } actTick(); marksTick(dt);
   // отряд и друг
   squad.forEach(s => followTick(s, dt, s.slot + (friend.freed ? 1.6 : 0), c, gctx));
@@ -188,6 +195,8 @@ function phaseGround(dt) {
   c.hidden = c.inTunnel;
   if (!st.drone) camGround(dt); sunFollow(st.drone ? st.drone.pos : c.pos);
   lamp.intensity = c.inTunnel || c.pos.y < -.2 ? 26 : 0;
+  { const me = c.pos, near = lamps.filter(l => Math.abs(l.x - me.x) < 30 && Math.abs(l.z - me.z) < 30).sort((a, b) => a.distanceToSquared(me) - b.distanceToSquared(me)).slice(0, 4); roomL.forEach((l, i) => { const q = near[i]; if (!q) { l.intensity = 0; return; } l.position.copy(q); l.intensity = 9; }); }
+  doorsTick(dt, [...guards.filter(g => g.c.alive).map(g => g.c.pos), ...squad.filter(s => s.c.alive).map(s => s.c.pos), ...(friend.freed ? [friend.c.pos] : [])]);
   // друг рядом с вертолётом — посадка
   checkWin();
 }
@@ -291,7 +300,7 @@ function explode(p, k, R, hit = null) {
 
 // ---------- урон охраной ----------
 const gctx = {
-  guardShoot(g, aim) { const c = g.c, o = c.muzzle(), tgt = g.target; if (!tgt) return; const d = o.distanceTo(aim);
+  guardShoot(g, aim) { const c = g.c, o = c.muzzle(), tgt = g.target; if (!tgt) return; if (tgt.isHeli) { tracer(o, HELI.pos.clone().add(new V3(R2() * 3, R2() * 2, R2() * 3)), 0xffb070); audio.play('far', { g: .7, pos: o, ref: 12 }); if (Math.random() < .3) { HV.hp -= 2 + Math.random() * 3; audio.play('metal1', { g: .5, rate: .8 + Math.random() * .4, pos: HELI.pos, ref: 8 }); } return; } const d = o.distanceTo(aim);
     const k = (tgt.stance === 'prone' ? .35 : tgt.stance === 'crouch' ? .65 : 1) * (tgt.moving ? .6 : 1) * (g.tower ? .8 : 1), pHit = clamp(.3 - d / 200, .03, .26) * k;
     const hit = Math.random() < pHit, miss = hit ? .2 : 1 + d * .03, end = aim.clone().add(new V3(R2() * miss, R2() * miss, R2() * miss)); tracer(o, end, 0xffb070);
     audio.play(d < 60 ? pick('ak1', 'ak2') : 'far', { g: d < 60 ? .7 : 1, pos: o, ref: 12 }); fx('flash', o, .45, .05);
@@ -321,16 +330,24 @@ function actTick() {
   else if (st.c4.length && !st.plant) a = { id: 'det', t: 'Подрыв С4' };
   if (false) { for (const c of segs) { if (!c.alive) continue; const cp = new V3(clamp(P.pos.x, c.min.x, c.max.x), clamp(P.pos.y + 1, c.min.y, c.max.y), clamp(P.pos.z, c.min.z, c.max.z)); if (cp.distanceTo(P.pos.clone().setY(P.pos.y + 1)) < 1.4) { a = { id: 'c4', t: 'Заложить С4', seg: c, p: cp }; break; } } }
   if (!a) { const lad = BUILD.placed.find(o => o.kind === 'ladder' && o.pos.distanceTo(P.pos) < 1.3); if (lad && !st.climb) a = { id: 'climb', t: 'Залезть', lad }; }
+  if (!a && st.pick) a = { id: 'pickgo', t: 'Взлом ' + Math.round(st.pick.t / 4 * 100) + '%' };
+  if (!a) { const cd = segs.find(c => c.alive && c.cellDoor && Math.hypot(P.pos.x - c.center.x, P.pos.z - c.center.z) < 1.4); if (cd) a = { id: 'pick', t: 'Взломать', c: cd }; }
+  if (!a) { const d = doorNear(P.pos); if (d) a = { id: 'door', t: d.open ? 'Закрыть' : 'Открыть', d }; }
+  if (!a) { const gt = segs.find(c => c.alive && c.gate && Math.hypot(P.pos.x - c.center.x, P.pos.z - c.center.z) < 6); if (gt) a = { id: 'gate', t: 'Открыть ворота', c: gt }; }
   st.act = a; $('#bAct').hidden = !a || S.phase !== 'ground'; if (a) $('#tAct').textContent = a.t;
   $('#bBuild').hidden = S.phase !== 'ground' || st.inTun;
 }
 function doAct() {
-  if (S.phase === 'plane') { st.jumpReq = true; return; } const a = st.act; if (!a || S.phase !== 'ground') return;
+  if (S.phase === 'plane') { st.jumpReq = true; return; } const a = st.act; if (!a || (S.phase !== 'ground' && !(S.phase === 'heli' && a.id === 'exitHeli'))) return;
   if (a.id === 'free') { sayAny('freed', true); friend.freed = true; friend.c.play('F', 'Idle_Loop', .5); friend.c.hp = 100; audio.play('unlock', { g: .8 }); msg('Друг освобождён!', 'Уходим к вертолёту — он на поляне к северо-западу'); objectives(); }
   if (a.id === 'tun') { tunStart(P.pos, look.yaw); msg('Подкоп начат', 'Спуститесь в яму и копайте: «Огонь» с лопатой. Вверх смотрите — к выходу'); objectives(); }
   if (a.id === 'c4') { INV.c4--; st.plant = true; P.play('F', 'Fixing_Kneeling', .2, true); audio.play('gear1s', { g: .6 }); st.plantT = 1.8; st.plantDo = () => { st.plant = false; const m = new THREE.Mesh(new THREE.BoxGeometry(.25, .12, .08), new THREE.MeshStandardMaterial({ color: 0xc9c09a, roughness: .9 })); m.position.copy(a.p); m.lookAt(P.pos.clone().setY(a.p.y)); const led = new THREE.Mesh(new THREE.SphereGeometry(.015, 6, 4), new THREE.MeshBasicMaterial({ color: 0xff2020 })); led.position.set(.08, .07, .04); m.add(led); scene.add(m); st.c4.push({ m, p: a.p.clone() }); audio.play('sw', { g: .6, rate: 1.3 }); tip('С4 заложен. Отойдите и нажмите «Подрыв С4»', 3); buildSlots(); }; }
   if (a.id === 'det') { for (const c of st.c4) { scene.remove(c.m); explode(c.p, 1.6, 3.1, c.col ? { c: c.col, n: c.n } : null); } st.c4 = []; audio.play('sw', { g: .7 }); }
   if (a.id === 'heli') board();
+  if (a.id === 'exitHeli') leaveHeli();
+  if (a.id === 'door') { setDoor(a.d, !a.d.open); a.d.byGuard = false; makeNoise(P.pos, 6, 'quiet'); }
+  if (a.id === 'pick') { st.pick = { c: a.c, t: 0 }; audio.play('unlock', { g: .5, rate: .7 }); }
+  if (a.id === 'gate') { a.c.alive = false; S.gate = { c: a.c, t: 0 }; audio.play('gate', { g: 1.1, rate: .8, pos: a.c.center, ref: 20 }); makeNoise(a.c.center, 45, 'quiet'); tip('Ворота открываются', 2); }
   if (a.id === 'climb') { st.climb = { lad: a.lad, t: 0 }; }
 }
 function climbTick(dt) {   // лестница: подъём на 5 м и спуск по другую сторону стены
@@ -339,29 +356,67 @@ function climbTick(dt) {   // лестница: подъём на 5 м и спу
   if (L.t < 3) { P.pos.copy(L.lad.pos).addScaledVector(f, .45); P.pos.y = L.lad.pos.y + L.t / 3 * 5.4; if (Math.floor(L.t * 3) !== Math.floor((L.t - dt) * 3)) audio.play('metal1', { g: .4, rate: .9, pos: P.pos.clone(), ref: 4 }); }
   else { P.pos.copy(L.lad.pos).addScaledVector(f, -1.4); P.pos.y = top - .5; P.vy = 0; st.climb = null; tip('Спрыгнули со стены', 2); }
 }
+function heliUI(on) {
+  $('#bJump .t').textContent = on ? 'Вверх' : 'Прыжок'; $('#bCrouch .t').textContent = on ? 'Вниз' : 'Присесть'; $('#tFire').textContent = on ? 'ПУШКА' : 'ОГОНЬ';
+  for (const id of ['#bBuild', '#bGren', '#bReload', '#bAds', '#bProne', '#bFireL', '#slots', '#buildBar', '#bC4', '#bDrone', '#bView']) $(id).classList.toggle('bhide', on); st.build = null; hideGhost();
+}
 function board() {
-  if (!friend.freed || !friend.c.alive) { tip('Сначала освободите друга', 2.5); return; }
-  if (friend.c.pos.distanceTo(P.pos) > 30) { tip('Дождитесь друга у вертолёта', 2.5); return; }
-  S.phase = 'heli'; HELI.on = true; P.g.visible = false; P.hidden = true; for (const s of [...squad, friend]) { s.c.g.visible = false; s.c.hidden = true; } audio.play('hatch', { g: .9 }); msg('Все на борту!', 'Левый стик — вперёд/назад и поворот, «Вверх»/«Вниз» — высота. Уходите от тюрьмы на 700 м');
-  $('#bJump .t').textContent = 'Вверх'; $('#bCrouch .t').textContent = 'Вниз'; objectives();
-  for (const id of ['#bAct', '#bBuild', '#bGren', '#bReload', '#bAds', '#bProne', '#bFireL', '#bFire', '#slots', '#ammo', '#buildBar']) $(id).hidden = true; st.build = null; hideGhost();
+  if (st.drone) { tip('Сначала верните дрон', 1.5); return; }
+  S.phase = 'heli'; HELI.on = true; P.g.visible = false; P.hidden = true; HV.exitOk = false;
+  for (const s of squad) if (s.c.alive && s.c.pos.distanceTo(HELI.pos) < 45) { s.aboard = true; s.c.g.visible = false; s.c.hidden = true; }
+  if (friend.freed && friend.c.alive && friend.c.pos.distanceTo(HELI.pos) < 35) { friend.aboard = true; friend.c.g.visible = false; friend.c.hidden = true; }
+  audio.play('hatch', { g: .9 }); look.pitch = -.15; heliUI(true);
+  msg(friend.aboard ? 'Все на борту!' : 'Отряд на борту', friend.aboard ? 'Уходите от тюрьмы на 700 м' : 'Стик — полёт туда, куда смотрит камера; «Вверх»/«Вниз»; «Пушка» — 30 мм ОФЗ. Сядьте рядом с другом, чтобы его забрать');
+  objectives();
+}
+function leaveHeli() {
+  S.phase = 'ground'; HELI.on = false; P.hidden = false; P.g.visible = true; const side = new V3(Math.cos(HELI.yaw), 0, -Math.sin(HELI.yaw));
+  P.pos.copy(HELI.pos).addScaledVector(side, 3.2); P.pos.y = groundAt(P.pos.x, P.pos.z, P.pos.y + 3); P.vy = 0; trail.length = 0; pushTrail(P.pos);
+  squad.forEach((s, i) => { if (!s.aboard) return; s.aboard = false; s.c.hidden = false; s.c.g.visible = true; s.c.pos.copy(P.pos).addScaledVector(side, 1.5 + i * .9).add(new V3(0, 0, i - 1)); s.c.pos.y = groundAt(s.c.pos.x, s.c.pos.z, s.c.pos.y + 3); });
+  if (friend.aboard) { friend.aboard = false; friend.c.hidden = false; friend.c.g.visible = true; friend.c.pos.copy(P.pos).addScaledVector(side, -1.2); }
+  heliUI(false); $('#alt').hidden = true; audio.play('hatch', { g: .8 }); tip('Высадка', 1.5);
 }
 function checkWin() { }
 
 // ---------- вертолёт ----------
 function phaseHeli(dt) {
-  const H = HELI; H.rpm = Math.min(1, H.rpm + dt * .25);
+  const H = HELI; H.rpm = Math.min(1, H.rpm + dt * .3); const lift = H.rpm > .8, g = hAt(H.pos.x, H.pos.z), agl = H.pos.y - g;
   const up = (st.upBtn || input.keys.has('Space') ? 1 : 0) - (st.downBtn || input.keys.has('KeyC') || input.keys.has('ControlLeft') ? 1 : 0);
-  const fwdIn = -ctl.vy, yawIn = ctl.vx, g = hAt(H.pos.x, H.pos.z), lift = H.rpm > .85;
-  H.yaw -= yawIn * .9 * dt * (lift ? 1 : 0); const f = new V3(-Math.sin(H.yaw), 0, -Math.cos(H.yaw));
-  const wantV = f.clone().multiplyScalar(fwdIn * 55); H.vel.x += (wantV.x - H.vel.x) * dt * .6; H.vel.z += (wantV.z - H.vel.z) * dt * .6; H.vel.y += ((lift ? up * 9 : -2) - H.vel.y) * dt * 1.2;
-  if (H.pos.y <= g + .06 && H.vel.y < 0) { H.vel.y = 0; H.vel.x *= .9; H.vel.z *= .9; }
+  const cf = new V3(-Math.sin(look.yaw), 0, -Math.cos(look.yaw)), cr = new V3(Math.cos(look.yaw), 0, -Math.sin(look.yaw)), mag = Math.min(1, Math.hypot(ctl.vx, ctl.vy));
+  const want = cf.clone().multiplyScalar(-ctl.vy).addScaledVector(cr, ctl.vx); if (want.lengthSq() > 1) want.normalize(); want.multiplyScalar(lift && agl > 1.5 ? 62 : 0);
+  H.vel.x += (want.x - H.vel.x) * dt * .9; H.vel.z += (want.z - H.vel.z) * dt * .9; H.vel.y += ((lift ? up * 10 : -2) - H.vel.y) * dt * 2;
+  // нос плавно за камерой (удобно целиться), на земле — стоим
+  if (agl > 1.5) { let dy = look.yaw - H.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); H.yaw += clamp(dy, -1.6 * dt, 1.6 * dt); }
+  if (H.pos.y <= g + .06 && H.vel.y < 0) { H.vel.set(H.vel.x * .8, 0, H.vel.z * .8); }
+  for (const c of colsNear(H.pos.x, H.pos.z, 8)) if (H.pos.y < c.max.y + 1 && H.pos.x > c.min.x - 4 && H.pos.x < c.max.x + 4 && H.pos.z > c.min.z - 4 && H.pos.z < c.max.z + 4 && !c.tree) { H.pos.y = Math.max(H.pos.y, c.max.y + 1); H.vel.y = Math.max(H.vel.y, 0); }
   H.pos.addScaledVector(H.vel, dt); H.pos.y = Math.max(H.pos.y, g + .05);
-  H.pitch = lerp(H.pitch, -fwdIn * .22, dt * 2); H.roll = lerp(H.roll, yawIn * .15, dt * 2);
-  const back = 24, cp = H.pos.clone().add(new V3(Math.sin(look.yaw) * back, 8 - Math.sin(look.pitch) * 10, Math.cos(look.yaw) * back)); camera.position.lerp(cp, Math.min(1, dt * 4)); camera.lookAt(H.pos.clone().add(new V3(0, 2, 0))); camera.fov = 66; camera.updateProjectionMatrix();
+  const lf = new V3(-Math.sin(H.yaw), 0, -Math.cos(H.yaw)), lr = new V3(Math.cos(H.yaw), 0, -Math.sin(H.yaw));
+  H.pitch = lerp(H.pitch, -H.vel.dot(lf) / 62 * .28, dt * 2.5); H.roll = lerp(H.roll, -H.vel.dot(lr) / 62 * .3, dt * 2.5);
+  // камера: обзор пальцем вокруг вертолёта
+  const back = 22, cp = H.pos.clone().add(new V3(Math.sin(look.yaw) * Math.cos(look.pitch) * back, 5 - Math.sin(look.pitch) * back, Math.cos(look.yaw) * Math.cos(look.pitch) * back)); cp.y = Math.max(cp.y, hAt(cp.x, cp.z) + 1.5);
+  camera.position.lerp(cp, Math.min(1, dt * 6)); const aimDir = new V3(-Math.sin(look.yaw) * Math.cos(look.pitch), Math.sin(look.pitch), -Math.cos(look.yaw) * Math.cos(look.pitch)); camera.lookAt(camera.position.clone().add(aimDir)); camera.fov = 66; camera.updateProjectionMatrix();
   sunFollow(H.pos);
-  $('#alt').hidden = false; $('#alt').innerHTML = `${Math.round(H.pos.y - g)} м<small>${Math.round(Math.hypot(H.vel.x, H.vel.z) * 3.6)} км/ч · до тюрьмы ${Math.round(Math.hypot(H.pos.x, H.pos.z))} м</small>`;
-  if (Math.hypot(H.pos.x, H.pos.z) > 700 && H.pos.y - g > 40) win();
+  // пушка 30 мм ОФЗ: по прицелу в центре экрана
+  HV.fireT -= dt; if (ctl.fire && HV.ammo > 0 && HV.fireT <= 0 && lift) { HV.fireT = .096; HV.ammo--;
+    const o = camera.position.clone(), d = camera.getWorldDirection(new V3()); d.x += R2() * .004; d.y += R2() * .004; d.z += R2() * .004; d.normalize();
+    let t = 1500; const hc = rayCols(o, d, t, true); if (hc) t = hc.t; for (let k = 5; k < t; k += 4) { const q = o.clone().addScaledVector(d, k); if (q.y < hAt(q.x, q.z)) { t = k; break; } }
+    for (const gg of guards) { const r = rayChar(o, d, gg.c, t); if (r) t = r.t; }
+    const hp = o.clone().addScaledVector(d, t), gun = H.g.localToWorld(H.gun.clone()); tracer(gun, hp, 0xffc070); fx('flash', gun, 1.1, .05); HV.shells.push({ p: hp, t: gun.distanceTo(hp) / 805 });
+    audio.play('m230', { g: 1, rate: .95 + Math.random() * .1, pos: gun, ref: 20 }); makeNoise(gun, 350, 'shot'); H.pitch += .004; }
+  for (let i = HV.shells.length - 1; i >= 0; i--) { const sh = HV.shells[i]; if ((sh.t -= dt) > 0) continue; HV.shells.splice(i, 1);
+    boom(sh.p, .4); damageArea(sh.p, 2.2, 45); for (const gg of guards) { if (!gg.c.alive) continue; const dd = gg.c.chest().distanceTo(sh.p); if (dd < 3.2) damageChar(gg.c, 200, null); else if (dd < 6) damageChar(gg.c, 45, null); }
+    for (const b of barrels) if (b.alive && b.center.distanceTo(sh.p) < 2) { b.alive = false; b.mesh.visible = false; explode(b.center, 1.1, 0); } }
+  // отряд стреляет с борта
+  for (const [i, s] of squad.entries()) { if (!s.aboard || !s.c.alive) continue; s.hFire = (s.hFire || 0) - dt; if (s.hFire > 0) continue;
+    const seat = H.g.localToWorld(new V3(i % 2 ? 1.4 : -1.4, 1.4, 0)); let tg = null, bd = 380; for (const gg of guards) { if (!gg.c.alive || gg.state === 'patrol' && !G.alarm) continue; const dd = gg.c.pos.distanceTo(seat); if (dd < bd && canSee(seat, gg.c.chest(), bd)) { bd = dd; tg = gg; } }
+    if (!tg) { s.hFire = .5; continue; } s.hBurst = (s.hBurst || 0) + 1; s.hFire = s.hBurst % 5 ? .1 : .7; tracer(seat, tg.c.chest().add(new V3(R2() * .6, R2() * .6, R2() * .6))); audio.play(pick('ak1', 'ak2'), { g: .5, pos: seat, ref: 10 }); if (Math.random() < clamp(.3 - bd / 1500, .06, .3)) damageChar(tg.c, Math.random() < .2 ? 100 : 34, null); if (Math.random() < .015) sayAny('kill'); }
+  // забрать друга: сесть рядом
+  if (agl < 1.4 && friend.freed && friend.c.alive && !friend.aboard && friend.c.pos.distanceTo(H.pos) < 26) { friend.aboard = true; friend.c.g.visible = false; friend.c.hidden = true; msg('Друг на борту!', 'Уходите от тюрьмы на 700 м'); sayAny('freed', true); objectives(); }
+  // кнопка действия: высадка на земле
+  const canExit = agl < 1.4 && Math.hypot(H.vel.x, H.vel.z) < 3; $('#bAct').hidden = !canExit; if (canExit) { $('#tAct').textContent = 'Выйти'; st.act = { id: 'exitHeli' }; } else st.act = null;
+  $('#alt').hidden = false; $('#alt').innerHTML = `${Math.round(agl)} м<small>${Math.round(Math.hypot(H.vel.x, H.vel.z) * 3.6)} км/ч · 30 мм: ${HV.ammo} · корпус ${Math.max(0, Math.round(HV.hp / 4))}%</small>`;
+  if (friend.aboard && Math.hypot(H.pos.x, H.pos.z) > 700 && agl > 40) win();
+  if (HV.hp <= 0 && !S.end) { boom(H.pos, 2); H.g.visible = false; fail('Вертолёт сбит'); }
 }
 function win() { if (S.end) return; S.end = true; const t = Math.round(S.time), sq = squad.filter(s => s.c.alive).length;
   setTimeout(() => { S.phase = 'end'; $('#endT').textContent = 'Побег удался!'; $('#endS').textContent = `Друг на свободе. Время операции ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}. ${G.alarm ? 'Тревога была поднята' : 'Тихо — охрана так ничего и не поняла'}. Отряд: ${sq + 1} из 4. Обезврежено охранников: ${S.stats.kills}. Длина подкопа: ${Math.round(TUN.len)} м.`; $('#endScr').hidden = false; }, 1200); }
@@ -435,6 +490,7 @@ function overlay() {
     c.fillText(`H ${Math.round(D.pos.y - g0)} м   D ${Math.round(Math.hypot(D.pos.x - P.pos.x, D.pos.z - P.pos.z))} м   ${(Math.hypot(D.vel.x, D.vel.z)).toFixed(1)} м/с   АКБ ${Math.round(D.bat * 100)}%   ZOOM ${DZOOM[D.zi]}×`, 18, H - 120);
     c.textAlign = 'center'; c.fillText('MAVIC 3 · ' + (D.ret ? 'ВОЗВРАТ' : 'ЗАПИСЬ ●'), W / 2, 50); c.textAlign = 'left'; c.shadowBlur = 0; }
   // прицел
+  if (S.phase === 'heli') { const cx = W / 2, cy = H / 2; c.strokeStyle = 'rgba(120,255,150,.9)'; c.lineWidth = 1.6; c.beginPath(); c.arc(cx, cy, 16, 0, 7); c.moveTo(cx - 30, cy); c.lineTo(cx - 20, cy); c.moveTo(cx + 20, cy); c.lineTo(cx + 30, cy); c.moveTo(cx, cy + 20); c.lineTo(cx, cy + 30); c.stroke(); c.fillStyle = 'rgba(120,255,150,.95)'; c.fillRect(cx - 1.5, cy - 1.5, 3, 3); c.font = '700 11px JetBrains Mono'; c.textAlign = 'center'; c.fillText('30 мм ОФЗ · ' + HV.ammo, cx, cy + 46); }
   if (S.phase === 'ground' && P.alive && !(st.ads && P.weapon === 'ak') && P.weapon !== 'shovel' && !st.build) { const g = 6 + st.spread * 400 + (P.moving ? 6 : 0) + (st.ads ? -4 : 0); c.strokeStyle = 'rgba(255,255,255,.92)'; c.lineWidth = 2; c.beginPath(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(W / 2 + dx * g, H / 2 + dy * g); c.lineTo(W / 2 + dx * (g + 7), H / 2 + dy * (g + 7)); } c.stroke(); c.fillStyle = '#fff'; c.fillRect(W / 2 - 1, H / 2 - 1, 2, 2); }
   if (st.ads && P.weapon === 'ak' && S.phase === 'ground') { c.fillStyle = '#ff3a2a'; c.beginPath(); c.arc(W / 2, H / 2, 2.4, 0, 7); c.fill(); c.strokeStyle = 'rgba(255,60,40,.5)'; c.lineWidth = 1; c.beginPath(); c.arc(W / 2, H / 2, 9, 0, 7); c.stroke(); }
   if (st.hitT > 0) { st.hitT -= 1 / 60; c.strokeStyle = '#ff5050'; c.lineWidth = 2.5; c.beginPath(); for (const [dx, dy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { c.moveTo(W / 2 + dx * 5, H / 2 + dy * 5); c.lineTo(W / 2 + dx * 12, H / 2 + dy * 12); } c.stroke(); }

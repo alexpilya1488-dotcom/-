@@ -82,8 +82,10 @@ function buildForest() {
   crownG.setAttribute('color', new THREE.BufferAttribute(col, 3));
   const crownM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, flatShading: true });
   const spots = [];
-  const okAt = (x, z) => !(Math.abs(x) < 125 && Math.abs(z) < 105) && Math.hypot(x - LZ.x, z - LZ.z) > 38 && !(Math.abs(x) < 9 && z > 60) && Math.hypot(x - DZ.x, z - DZ.z) > 70;
+  const okAt = (x, z) => !(Math.abs(x) < 125 && Math.abs(z) < 105) && Math.hypot(x - LZ.x, z - LZ.z) > 15 && !(Math.abs(x) < 9 && z > 60) && Math.hypot(x - DZ.x, z - DZ.z) > 70;
   for (let i = 0; i < 2600 && spots.length < 1500; i++) { const x = R2() * 1200, z = R2() * 1200; const belt = Math.sin(x * .004) * Math.cos(z * .005) + Math.sin((x + z) * .011) * .5; if (belt < -.15 && Math.abs(x) + Math.abs(z) > 300) continue; if (!okAt(x, z)) continue; spots.push([x, z]); }
+  // вертолёт стоит в лесу: тесная поляна, вокруг густой ельник
+  for (let i = 0; i < 300; i++) { const a = Math.random() * Math.PI * 2, r = 15 + Math.random() * 60, x = LZ.x + Math.cos(a) * r, z = LZ.z + Math.sin(a) * r; if (okAt(x, z)) spots.push([x, z]); }
   // опушки у тюрьмы: лес вплотную к северу — укрытие для подкопа
   for (let i = 0; i < 260; i++) { const x = R2() * 220, z = -112 - Math.random() * 130; if (okAt(x, z)) spots.push([x, z]); }
   for (let i = 0; i < 160; i++) { const x = -110 - Math.random() * 170, z = R2() * 200; if (okAt(x, z)) spots.push([x, z]); }
@@ -139,7 +141,7 @@ function cellBlock(B, bi) {
   // наружные стены с высокими зарешеченными окнами; торцевые двери в коридор
   run(x0, x1, 0, H, z0, z0 + T, M.wallB, { blk: bi, hp: 150 }); run(x0, x1, 0, H, z1 - T, z1, M.wallB, { blk: bi, hp: 150 });
   for (const x of [x0, x1 - T]) { run(x, x + T, 0, H, z0, cz0, M.wallB, { blk: bi, hp: 150 }); run(x, x + T, 0, H, cz1, z1, M.wallB, { blk: bi, hp: 150 }); solid(x, x + T, 2.4, H, cz0, cz1, M.wallB, { blk: bi });
-    const d = solid(x, x + T, 0, 2.4, cz0, cz1, M.door, { blk: bi, door: true, seg: true, hp: 100 }); d.center = new V3(x + T / 2, 1.2, (cz0 + cz1) / 2); segs.push(d); }
+    const w2 = (cz1 - cz0) / 2; hingedDoor(x + T / 2, cz0, w2, 2.38, 'z', x === x0 ? 1 : -1, M.door, { name: 'дверь блока' }); const d2 = hingedDoor(x + T / 2, cz1, -w2, 2.38, 'z', x === x0 ? -1 : 1, M.door, { name: 'дверь блока' }); }
   box(x1 - x0 + .4, .35, z1 - z0 + .4, (x0 + x1) / 2, H + .17, (z0 + z1) / 2, M.roofB);
   addCol(new V3(x0, H, z0), new V3(x1, H + .4, z1), { roof: true });
   const fl = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), M.floor); fl.position.set((x0 + x1) / 2, .04, (z0 + z1) / 2); fl.receiveShadow = true; scene.add(fl);
@@ -158,12 +160,85 @@ function cellBlock(B, bi) {
     const cell = { blk: bi, side, i, x0: cx0 + .12, x1: cx1 - .12, z0: Math.min(za, zb), z1: Math.max(za, zb), door: bc, center: new V3((cx0 + cx1) / 2, 0, (za + zb) / 2) }; cells.push(cell);
   }
 }
+// стена с проёмами (двери, окна): куски вокруг проёмов в общий меш, у каждого куска своя коллизия
+function wallO(B, axis, c, u0, u1, y0, y1, T, mat, ops = [], o = {}) {
+  const piece = (a, b, lo, hi, m = mat) => { if (b - a < .04 || hi - lo < .04) return; if (axis === 'x') { B.box(b - a, hi - lo, T, (a + b) / 2, (lo + hi) / 2, c, m); addCol(new V3(a, lo, c - T / 2), new V3(b, hi, c + T / 2), { house: true, ...o }); } else { B.box(T, hi - lo, b - a, c, (lo + hi) / 2, (a + b) / 2, m); addCol(new V3(c - T / 2, lo, a), new V3(c + T / 2, hi, b), { house: true, ...o }); } };
+  ops = ops.slice().sort((p, q) => p.a - q.a); let cur = u0;
+  for (const op of ops) { piece(cur, op.a, y0, y1); piece(op.a, op.b, y0, op.lo); piece(op.a, op.b, op.hi, y1); cur = op.b;
+    if (op.win) { const gw = op.b - op.a, gh = op.hi - op.lo, gm = (op.a + op.b) / 2, gy = (op.lo + op.hi) / 2; if (axis === 'x') { B.box(gw, gh, .02, gm, gy, c, IM.glass); B.box(gw + .08, .06, T + .04, gm, op.lo, c, IM.frame); B.box(gw + .08, .06, T + .04, gm, op.hi, c, IM.frame); B.box(.05, gh, .06, gm, gy, c, IM.frame); addCol(new V3(op.a, op.lo, c - .05), new V3(op.b, op.hi, c + .05), { bars: true, glass: true }); }
+      else { B.box(.02, gh, gw, c, gy, gm, IM.glass); B.box(T + .04, .06, gw + .08, c, op.lo, gm, IM.frame); B.box(T + .04, .06, gw + .08, c, op.hi, gm, IM.frame); B.box(.06, gh, .05, c, gy, gm, IM.frame); addCol(new V3(c - .05, op.lo, op.a), new V3(c + .05, op.hi, op.b), { bars: true, glass: true }); } } }
+  piece(cur, u1, y0, y1);
+}
+const winOps = (u0, u1, y0, step = 3.2, w = 1.4, skip = []) => { const r = []; for (let u = u0 + step / 2; u < u1 - .9; u += step) if (!skip.some(([a, b]) => u + w / 2 > a && u - w / 2 < b)) r.push({ a: u - w / 2, b: u + w / 2, lo: y0 + .95, hi: y0 + 2.2, win: true }); return r; };
+const dop = (u, w = 1, y0 = 0, h = 2.1) => ({ a: u - w / 2, b: u + w / 2, lo: y0 - .01, hi: y0 + h, door: true });
+function lampAt(B, x, y, z) { B.box(1.1, .05, .28, x, y - .03, z, IM.lamp); lamps.push(new V3(x, y - .3, z)); }
+// мебель
+const F = {
+  desk(B, x, y, z, r = 0) { B.box(1.4, .05, .7, x, y + .74, z, IM.wood, r); for (const [a, b] of [[-.62, -.3], [.62, -.3], [-.62, .3], [.62, .3]]) { const ox = Math.cos(r) * a + Math.sin(r) * b, oz = -Math.sin(r) * a + Math.cos(r) * b; B.box(.05, .72, .05, x + ox, y + .36, z + oz, IM.metal); } addCol(new V3(x - .7, y, z - .7), new V3(x + .7, y + .78, z + .7), { low: true, furn: true }); },
+  pc(B, x, y, z, r = 0) { B.box(.5, .32, .04, x, y + .98, z, IM.screen, r); B.box(.06, .16, .06, x, y + .82, z, IM.metal, r); B.box(.42, .02, .14, x + Math.sin(r) * .3, y + .78, z + Math.cos(r) * .3, IM.dark, r); },
+  chair(B, x, y, z, r = 0) { B.box(.45, .06, .45, x, y + .46, z, IM.dark, r); B.box(.45, .5, .06, x - Math.sin(r) * .2, y + .72, z - Math.cos(r) * .2, IM.dark, r); B.box(.06, .44, .06, x, y + .22, z, IM.metal); },
+  locker(B, x, y, z, r = 0, n = 3) { for (let i = 0; i < n; i++) { const ox = Math.cos(r) * (i - (n - 1) / 2) * .46, oz = -Math.sin(r) * (i - (n - 1) / 2) * .46; B.box(.44, 1.85, .5, x + ox, y + .93, z + oz, IM.lockerM, r); B.box(.02, .3, .01, x + ox + Math.sin(r) * .26, y + 1.1, z + oz + Math.cos(r) * .26, IM.dark, r); } const hx = Math.abs(Math.cos(r)) * n * .25 + Math.abs(Math.sin(r)) * .26, hz = Math.abs(Math.sin(r)) * n * .25 + Math.abs(Math.cos(r)) * .26; addCol(new V3(x - hx, y, z - hz), new V3(x + hx, y + 1.85, z + hz), { furn: true }); },
+  bunk(B, x, y, z, r = 0) { for (const h of [.42, 1.42]) { B.box(.9, .1, 2, x, y + h, z, IM.metal, r); B.box(.82, .14, 1.9, x, y + h + .12, z, IM.mattress, r); } for (const [a, b] of [[-.42, -.95], [.42, -.95], [-.42, .95], [.42, .95]]) { const ox = Math.cos(r) * a + Math.sin(r) * b, oz = -Math.sin(r) * a + Math.cos(r) * b; B.box(.05, 1.8, .05, x + ox, y + .9, z + oz, IM.metal); } const hx = Math.abs(Math.cos(r)) * .45 + Math.abs(Math.sin(r)) * 1, hz = Math.abs(Math.sin(r)) * .45 + Math.abs(Math.cos(r)) * 1; addCol(new V3(x - hx, y, z - hz), new V3(x + hx, y + 1.8, z + hz), { furn: true }); },
+  rack(B, x, y, z, r = 0) { B.box(1.6, .08, .4, x, y + .1, z, IM.wood, r); B.box(1.6, .08, .4, x, y + 1.5, z, IM.wood, r); for (let i = 0; i < 6; i++) { const ox = Math.cos(r) * (-.65 + i * .26), oz = -Math.sin(r) * (-.65 + i * .26); B.box(.05, 1.1, .12, x + ox, y + .75, z + oz, IM.gun, r); } addCol(new V3(x - .8, y, z - .8), new V3(x + .8, y + 1.6, z + .8), { furn: true, low: true }); },
+  table(B, x, y, z, w = 2, d = 1) { B.box(w, .06, d, x, y + .76, z, IM.wood); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) B.box(.06, .74, .06, x + a * (w / 2 - .08), y + .37, z + b * (d / 2 - .08), IM.wood); addCol(new V3(x - w / 2, y, z - d / 2), new V3(x + w / 2, y + .8, z + d / 2), { low: true, furn: true }); },
+  shelf(B, x, y, z, r = 0) { for (const h of [.4, .9, 1.4, 1.9]) B.box(1.2, .04, .35, x, y + h, z, IM.wood, r); for (const a of [-.58, .58]) B.box(.04, 2, .35, x + Math.cos(r) * a, y + 1, z - Math.sin(r) * a, IM.wood, r); for (let i = 0; i < 5; i++) B.box(.22, .3, .25, x + Math.cos(r) * (-.4 + i * .2), y + 1.07, z - Math.sin(r) * (-.4 + i * .2), IM.box, r); },
+  crate(B, x, y, z, s = .8) { B.box(s, s, s, x, y + s / 2, z, IM.crate); addCol(new V3(x - s / 2, y, z - s / 2), new V3(x + s / 2, y + s, z + s / 2), { low: true, furn: true }); }
+};
+function house(x0, x1, z0, z1, floors, doorsOut, plan) {   // здание с интерьером
+  const B = new Batch(), T = .3, H = floors.reduce((a, b) => a + b, 0);
+  let y = 0; floors.forEach((fh, fi) => {
+    const dz = (side) => doorsOut.filter(d => d.side === side && d.floor === fi).map(d => dop(d.at, d.w || 1.1, y, 2.15));
+    const skipD = side => doorsOut.filter(d => d.side === side && d.floor === fi).map(d => [d.at - (d.w || 1.1) / 2 - .4, d.at + (d.w || 1.1) / 2 + .4]);
+    wallO(B, 'x', z0 + T / 2, x0, x1, y, y + fh, T, IM.wallE, [...dz('n'), ...winOps(x0, x1, y, 3.2, 1.4, skipD('n'))]);
+    wallO(B, 'x', z1 - T / 2, x0, x1, y, y + fh, T, IM.wallE, [...dz('s'), ...winOps(x0, x1, y, 3.2, 1.4, skipD('s'))]);
+    wallO(B, 'z', x0 + T / 2, z0 + T, z1 - T, y, y + fh, T, IM.wallE, [...dz('w'), ...winOps(z0 + T, z1 - T, y, 3.4, 1.2, skipD('w'))]);
+    wallO(B, 'z', x1 - T / 2, z0 + T, z1 - T, y, y + fh, T, IM.wallE, [...dz('e'), ...winOps(z0 + T, z1 - T, y, 3.4, 1.2, skipD('e'))]);
+    y += fh; });
+  for (const d of doorsOut) { const fy = floors.slice(0, d.floor).reduce((a, b) => a + b, 0), w = d.w || 1.1;
+    const dd = d.side === 'n' || d.side === 's' ? hingedDoor(d.at - w / 2, d.side === 'n' ? z0 + T / 2 : z1 - T / 2, w, 2.12, 'x', d.side === 'n' ? -1 : 1, IM.doorM, { name: d.name }) : hingedDoor(d.side === 'w' ? x0 + T / 2 : x1 - T / 2, d.at - w / 2, w, 2.12, 'z', d.side === 'w' ? 1 : -1, IM.doorM, { name: d.name });
+    dd.pv.position.y = fy; dd.col.min.y += fy; dd.col.max.y += fy; dd.center.y += fy; }
+  // пол первого этажа (подкоп может выйти сюда), крыша
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0 - .1, z1 - z0 - .1).rotateX(-Math.PI / 2), IM.floorT); fl.position.set((x0 + x1) / 2, .045, (z0 + z1) / 2); fl.receiveShadow = true; scene.add(fl);
+  B.box(x1 - x0 + .5, .3, z1 - z0 + .5, (x0 + x1) / 2, H + .15, (z0 + z1) / 2, IM.roof); addCol(new V3(x0, H, z0), new V3(x1, H + .3, z1), { roof: true });
+  plan(B, T, H);
+  B.flush();
+}
+function slab(B, x0, x1, z0, z1, y, hole) {   // перекрытие с проёмом под лестницу
+  const rects = hole ? [[x0, x1, z0, hole[2]], [x0, x1, hole[3], z1], [x0, hole[0], hole[2], hole[3]], [hole[1], x1, hole[2], hole[3]]] : [[x0, x1, z0, z1]];
+  for (const [a, b, c, d] of rects) { if (b - a < .05 || d - c < .05) continue; B.box(b - a, .22, d - c, (a + b) / 2, y - .11, (c + d) / 2, IM.slab); addCol(new V3(a, y - .22, c), new V3(b, y, d), { slab: true, low: true }); }
+}
+function stairs(B, x0, z0, len, w, h, dir) {   // марш вдоль +x или −x; ходьба — как по пандусу
+  const n = Math.round(h / .175); for (let i = 0; i < n; i++) { const t = (i + .5) / n, x = dir > 0 ? x0 + t * len : x0 - t * len; B.box(len / n + .02, (i + 1) * h / n, w, x, (i + 1) * h / n / 2, z0 + w / 2, IM.conc2); }
+  BUILD.ramps.push({ pos: new V3(dir > 0 ? x0 + len / 2 : x0 - len / 2, 0, z0 + w / 2), dir: new V3(dir, 0, 0), len, h, w, stairs: true });
+}
 function building(x0, x1, z0, z1, h, mat, roofMat, o = {}) {
   solid(x0, x1, 0, h, z0, z1, mat, o); box(x1 - x0 + .6, .3, z1 - z0 + .6, (x0 + x1) / 2, h + .15, (z0 + z1) / 2, roofMat);
   const winG = new THREE.BoxGeometry(1.4, 1.2, .08), wm = new THREE.MeshStandardMaterial({ color: 0x1d242c, roughness: .2, metalness: .5 });
   for (let f = 0; f < Math.floor(h / 3.3); f++) for (let x = x0 + 2; x < x1 - 1.5; x += 3.2) for (const z of [z0 - .04, z1 + .04]) { const w = new THREE.Mesh(winG, wm); w.position.set(x, 1.7 + f * 3.3, z); scene.add(w); }
 }
-export const guardPosts = [], towers = [], barrels = [];
+export const guardPosts = [], towers = [], barrels = [], DOORS = [], lamps = [];
+let IM = null;
+// дверь на петлях: axis 'x' — полотно вдоль X; sign — в какую сторону открывается
+function hingedDoor(hx, hz, w, h, axis, sign, mat, o = {}) {
+  const pv = new THREE.Group(); pv.position.set(hx, 0, hz); scene.add(pv);
+  const aw = Math.abs(w), leaf = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? aw : .07, h, axis === 'x' ? .07 : aw), mat); leaf.position.set(axis === 'x' ? w / 2 : 0, h / 2, axis === 'x' ? 0 : w / 2); leaf.castShadow = true; leaf.receiveShadow = true; pv.add(leaf);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(.035, 8, 6), M.steelL); knob.position.set(axis === 'x' ? w - Math.sign(w) * .1 : .06, 1.0, axis === 'x' ? .06 : w - Math.sign(w) * .1); pv.add(knob);
+  const col = addCol(axis === 'x' ? new V3(Math.min(hx, hx + w), 0, hz - .06) : new V3(hx - .06, 0, Math.min(hz, hz + w)), axis === 'x' ? new V3(Math.max(hx, hx + w), h, hz + .06) : new V3(hx + .06, h, Math.max(hz, hz + w)), { door: true, seg: true, hp: o.hp ?? 90, mesh: pv });
+  const d = { pv, col, open: false, t: 0, sign, axis, w, h, center: new V3(axis === 'x' ? hx + w / 2 : hx, 1, axis === 'x' ? hz : hz + w / 2), locked: !!o.locked, cell: o.cell || null, auto: o.auto ?? true, idle: 0, name: o.name || 'дверь' };
+  col.doorRef = d; col.center = d.center.clone(); segs.push(col); DOORS.push(d); return d;
+}
+export function setDoor(d, open) { if (d.broken) return; d.open = open; d.col.alive = !open && !d.broken; audio.play(open ? 'unlock' : 'wooddrop', { g: .45, rate: open ? 1.2 : 1.4, pos: d.center, ref: 6 }); }
+export function doorNear(p, r = 1.9) { let best = null, bd = r; for (const d of DOORS) { if (d.broken) continue; const dd = Math.hypot(p.x - d.center.x, p.z - d.center.z); if (dd < bd && Math.abs(p.y - d.center.y + 1) < 2) { bd = dd; best = d; } } return best; }
+export function doorsTick(dt, agents) {   // анимация; охрана открывает сама и закрывает за собой
+  for (const d of DOORS) { if (d.col && !d.col.alive && !d.open && !d.broken) { d.broken = true; d.pv.visible = false; continue; } if (d.broken) continue;
+    if (d.auto && !d.locked) { let near = false; for (const a of agents) if (Math.hypot(a.x - d.center.x, a.z - d.center.z) < 1.7 && Math.abs(a.y - d.center.y + 1) < 2) { near = true; break; } if (near) { d.idle = 0; if (!d.open) { setDoor(d, true); d.byGuard = true; } } else if (d.open && d.byGuard && (d.idle += dt) > 4) { setDoor(d, false); d.byGuard = false; } }
+    d.t = clamp(d.t + (d.open ? 2.2 : -2.2) * dt, 0, 1); d.pv.rotation.y = d.sign * d.t * 1.55; }
+}
+// склеенные меши: стены и мебель внутри здания — один меш на материал (быстро на телефоне)
+class Batch { constructor() { this.g = new Map(); } box(w, h, d, x, y, z, mat, ry = 0) { const g = new THREE.BoxGeometry(w, h, d); if (ry) g.rotateY(ry); g.translate(x, y, z); (this.g.get(mat) || this.g.set(mat, []).get(mat)).push(g); }
+  geo(geo, mat) { (this.g.get(mat) || this.g.set(mat, []).get(mat)).push(geo); }
+  flush() { for (const [mat, list] of this.g) { const m = new THREE.Mesh(mergeGeometries(list), mat); m.castShadow = true; m.receiveShadow = true; scene.add(m); } this.g.clear(); } }
+
 function buildPrison() {
   const c = new THREE.Color();
   M = { wall: triMat('concrete_wall_006', .22, { color: 0xc8c4ba }), wallB: triMat('concrete_wall_006', .3, { color: 0xb6b2a8 }), wallC: triMat('concrete_wall_006', .35, { color: 0xd8d4cb, ns: .6 }),
@@ -181,9 +256,43 @@ function buildPrison() {
   { const g = solid(-4, 4, 0, 4.6, PR.z1 - .25, PR.z1 + .25, M.door, { seg: true, hp: 260, gate: true }); g.center = new V3(0, 2.3, PR.z1); segs.push(g); box(.8, 6, .8, -4.4, 3, PR.z1, M.conc); box(.8, 6, .8, 4.4, 3, PR.z1, M.conc); box(9.6, .7, .8, 0, 6.2, PR.z1, M.conc); }
   for (const [x, z] of [[PR.x0 + 6, PR.z0 + 6], [PR.x1 - 6, PR.z0 + 6], [PR.x0 + 6, PR.z1 - 6], [PR.x1 - 6, PR.z1 - 6]]) guardPosts.push(tower(x, z));
   BLK.forEach(cellBlock);
-  building(-25, 25, 22, 40, 7, M.admin, M.roofB); building(52, 82, 26, 52, 4.5, M.admin, M.roof, { barracks: true });
-  building(10, 20, 60, 64, 3.2, M.admin, M.roof);   // КПП у ворот изнутри
-  building(-12, -4, 70, 78, 3, M.admin, M.roof);   // будка охраны снаружи
+  IM = { wallE: triMat('concrete_wall_006', .3, { color: 0xd6cfc0 }), wallI: triMat('concrete_wall_006', .45, { color: 0xe4e0d6, ns: .4 }), floorT: holeMat(pbr('dirty_tiles', 1, { rough: .75 })), slab: triMat('concrete_floor_worn_001', .3, { color: 0xbab6ae }), roof: triMat('concrete_floor_worn_001', .15, { color: 0x8e8a82 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0x9fb4c4, roughness: .05, metalness: .2, transparent: true, opacity: .32, depthWrite: false }), frame: new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: .5 }), doorM: triMat('painted_metal_shutter', .6, { metal: .35, rough: .55, color: 0x8a9488 }),
+    wood: triMat('wood_planks', .8), metal: new THREE.MeshStandardMaterial({ color: 0x6a6e72, metalness: .7, roughness: .45 }), dark: new THREE.MeshStandardMaterial({ color: 0x202224, roughness: .7 }), screen: new THREE.MeshStandardMaterial({ color: 0x0a1418, emissive: 0x2a6a8a, emissiveIntensity: .9, roughness: .2 }),
+    lockerM: triMat('painted_metal_shutter', .8, { metal: .5, rough: .5, color: 0x6e7a6a }), mattress: new THREE.MeshStandardMaterial({ color: 0x5c6252, roughness: 1 }), gun: new THREE.MeshStandardMaterial({ color: 0x1c1e20, roughness: .4, metalness: .7 }), box: new THREE.MeshStandardMaterial({ color: 0x8a7a5a, roughness: .9 }), crate: triMat('wood_planks', .9, { color: 0x8a9a6a }),
+    lamp: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2dc, emissiveIntensity: 2.4 }), conc2: triMat('concrete_floor_worn_001', .4, { color: 0xa8a49c }) };
+  // административный корпус: два этажа, холл, коридор, кабинеты, оружейная, лестница
+  house(-25, 25, 22, 40, [3.5, 3.5], [{ side: 'n', at: 0, w: 1.8, floor: 0, name: 'главный вход' }, { side: 's', at: -15, floor: 0 }, { side: 'e', at: 31, floor: 0 }], (B, T, H) => {
+    for (const fy of [0, 3.5]) {
+      const cz0 = 29.2, cz1 = 32.8, offs = [-25, -15, -5, 5, 15, 25];
+      wallO(B, 'x', cz0, -25 + T, 25 - T, fy, fy + 3.5, .14, IM.wallI, [-20, -10, 10, 20].map(x => dop(x, 1, fy)).concat([fy === 0 ? dop(0, 3, fy, 2.6) : dop(0, 1, fy)]));
+      wallO(B, 'x', cz1, -25 + T, 25 - T, fy, fy + 3.5, .14, IM.wallI, [-20, -10, 0, 10, 20].map(x => dop(x, 1, fy)));
+      for (const x of [-15, -5, 5, 15]) { if (!(fy === 0 && Math.abs(x) < 6)) wallO(B, 'z', x, 22 + T, cz0 - .07, fy, fy + 3.5, .14, IM.wallI); wallO(B, 'z', x, cz1 + .07, 40 - T, fy, fy + 3.5, .14, IM.wallI); }
+      for (const x of offs.slice(0, -1)) { const cx = x + 5;
+        if (!(fy === 0 && Math.abs(cx) < 6)) { F.desk(B, cx - 1.5, fy, 24.6); F.pc(B, cx - 1.5, fy, 24.4); F.chair(B, cx - 1.5, fy, 25.5, Math.PI); F.shelf(B, cx + 2.8, fy, 22.6); }
+        if (fy === 0 && cx === -20) { F.rack(B, cx, fy, 39.3); F.rack(B, cx + 2.5, fy, 39.3); for (let i = 0; i < 3; i++) F.crate(B, cx - 3 + i * .9, fy, 34.2); }
+        else if (fy === 0 && cx === 20) { F.table(B, cx, fy, 36.5, 2.4, 1.2); for (const dz2 of [-1, 1]) F.chair(B, cx + dz2, fy, 36.5 + dz2 * 1, dz2 > 0 ? Math.PI : 0); F.locker(B, cx + 3, fy, 39.4, 0, 4); }
+        else { F.desk(B, cx + 1.5, fy, 37.5, Math.PI); F.pc(B, cx + 1.5, fy, 37.7, Math.PI); F.chair(B, cx + 1.5, fy, 36.6); F.locker(B, cx - 3, fy, 39.4, 0, 3); }
+        lampAt(B, cx, fy + 3.48, 25.6); lampAt(B, cx, fy + 3.48, 36.4); }
+      for (let x = -20; x <= 20; x += 8) lampAt(B, x, fy + 3.48, 31);
+    }
+    // холл: стойка дежурного
+    B.box(3, 1.1, .6, 0, .55, 26.5, IM.wood); F.pc(B, -.8, .3, 26.4, Math.PI); F.pc(B, .8, .3, 26.4, Math.PI); F.chair(B, 0, 0, 25.4); addCol(new V3(-1.5, 0, 26.2), new V3(1.5, 1.1, 26.8), { low: true });
+    // лестница в коридоре и перекрытие
+    stairs(B, -21.5, 29.4, 6.2, 1.6, 3.5, 1); slab(B, -25 + T, 25 - T, 22 + T, 40 - T, 3.5, [-21.6, -15.2, 29.3, 31.1]);
+  });
+  // казарма: общий зал с двухъярусными кроватями, шкафчики, стол, умывальная
+  house(52, 82, 26, 52, [4.2], [{ side: 'w', at: 39, w: 1.6, floor: 0, name: 'вход в казарму' }, { side: 's', at: 76, floor: 0 }], (B, T, H) => {
+    wallO(B, 'x', 31, 52 + T, 82 - T, 0, 4.2, .14, IM.wallI, [dop(67, 1)]);
+    for (let i = 0; i < 6; i++) { F.bunk(B, 55.5 + i * 4, 0, 34.5, Math.PI / 2); F.bunk(B, 55.5 + i * 4, 0, 48.5, Math.PI / 2); F.locker(B, 57.3 + i * 4, 0, 51.4, 0, 2); }
+    F.table(B, 67, 0, 41.5, 4, 1.2); for (let i = 0; i < 4; i++) { F.chair(B, 65.5 + i, 0, 40.5); F.chair(B, 65.5 + i, 0, 42.5, Math.PI); }
+    B.box(1.2, .7, .08, 80.6, 1.6, 41.5, IM.screen, Math.PI / 2); F.rack(B, 54, 0, 41.5, Math.PI / 2);
+    for (let i = 0; i < 4; i++) B.box(.5, .2, .4, 56 + i * 2, .85, 27, IM.frame);   // умывальники
+    for (let x = 56; x < 82; x += 6) { lampAt(B, x, 4.18, 37); lampAt(B, x, 4.18, 46); } lampAt(B, 67, 4.18, 28.5);
+  });
+  // КПП у ворот и будка охраны снаружи
+  house(10, 20, 58, 64, [3.2], [{ side: 'n', at: 12.5, floor: 0, name: 'дверь КПП' }], (B) => { F.desk(B, 16, 0, 61, Math.PI / 2); F.pc(B, 16.2, 0, 60.6, Math.PI / 2); F.pc(B, 16.2, 0, 61.4, Math.PI / 2); F.chair(B, 15, 0, 61, -Math.PI / 2); F.rack(B, 19.3, 0, 61, Math.PI / 2); F.locker(B, 11, 0, 63.4, 0, 2); lampAt(B, 15, 3.18, 61); });
+  house(-12, -4, 70, 78, [3], [{ side: 'e', at: 74, floor: 0, name: 'дверь будки' }], (B) => { F.desk(B, -8, 0, 71.2); F.pc(B, -8, 0, 71); F.chair(B, -8, 0, 72.2, Math.PI); F.locker(B, -11.3, 0, 76, Math.PI / 2, 2); lampAt(B, -8, 2.98, 74); });
   // прогулочный дворик: сетка-рабица
   const chain = new THREE.MeshStandardMaterial({ map: chainTex(), transparent: true, alphaTest: .4, side: THREE.DoubleSide, metalness: .6, roughness: .5 });
   const fence = (ax, az, bx, bz) => { const L = Math.hypot(bx - ax, bz - az), m = new THREE.Mesh(new THREE.PlaneGeometry(L, 3.5), chain.clone()); m.material.map = chain.map.clone(); m.material.map.repeat.set(L / .5, 3.5 / .5); m.position.set((ax + bx) / 2, 1.75, (az + bz) / 2); m.rotation.y = Math.atan2(-(bz - az), bx - ax); scene.add(m);
@@ -205,7 +314,7 @@ function buildPrison() {
   { const pts = path.getSpacedPoints(120), pos = [], uvs = [], idx = []; for (let i = 0; i < pts.length; i++) { const p = pts[i], t = path.getTangentAt(i / (pts.length - 1)), n = new V3(-t.z, 0, t.x).normalize(); for (const s of [-1, 1]) { const q = p.clone().addScaledVector(n, s * 2.4); pos.push(q.x, hAt(q.x, q.z) + .07, q.z); uvs.push(s * .5 + .5, i * .9); } if (i) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.setIndex(idx); g.computeVertexNormals(); dirt.side = THREE.DoubleSide; const m = new THREE.Mesh(g, dirt); m.receiveShadow = true; scene.add(m); }
   // площадка вертолёта: «H»
-  const pad = new THREE.Mesh(new THREE.CircleGeometry(11, 40).rotateX(-Math.PI / 2), pbr('gravel_floor_03', 1, { rough: 1, color: 0xa49a88 })); pad.material.map.repeat.set(4, 4); pad.position.set(LZ.x, hAt(LZ.x, LZ.z) + .06, LZ.z); scene.add(pad);
+  const pad = new THREE.Mesh(new THREE.CircleGeometry(13, 40).rotateX(-Math.PI / 2), pbr('gravel_floor_03', 1, { rough: 1, color: 0xa49a88 })); pad.material.map.repeat.set(4, 4); pad.position.set(LZ.x, hAt(LZ.x, LZ.z) + .06, LZ.z); scene.add(pad);
 }
 
 // ---------- подкоп ----------
@@ -335,7 +444,7 @@ export function place(kind, sn) {
   return o;
 }
 // высота пандуса под ногами
-export function rampAt(x, z, y) { let best = null; for (const r of BUILD.ramps) { if (r.dead) continue; const dx = x - r.pos.x, dz = z - r.pos.z, u = dx * r.dir.x + dz * r.dir.z, v = Math.abs(dx * r.dir.z - dz * r.dir.x); if (Math.abs(u) > GRID / 2 || v > GRID / 2) continue; const h = r.pos.y + (u / GRID + .5) * LH; if (h <= y + .7 && (best === null || h > best)) best = h; } return best; }
+export function rampAt(x, z, y) { let best = null; for (const r of BUILD.ramps) { if (r.dead) continue; const dx = x - r.pos.x, dz = z - r.pos.z, u = dx * r.dir.x + dz * r.dir.z, v = Math.abs(dx * r.dir.z - dz * r.dir.x), L = r.len ?? GRID, W = r.w ?? GRID; if (Math.abs(u) > L / 2 || v > W / 2) continue; const h = r.pos.y + (u / L + .5) * (r.h ?? LH); if (h <= y + .7 && (best === null || h > best)) best = h; } return best; }
 
 // ---------- разрушения ----------
 const decG = new THREE.CircleGeometry(1, 12), holeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(10,8,6,1)'); g.addColorStop(.35, 'rgba(30,26,22,.9)'); g.addColorStop(.6, 'rgba(70,64,56,.5)'); g.addColorStop(1, 'rgba(90,84,76,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); for (let i = 0; i < 6; i++) { x.strokeStyle = 'rgba(20,18,16,.6)'; x.lineWidth = 1.2; x.beginPath(); x.moveTo(32, 32); let a = Math.random() * 6.3, px = 32, py = 32; for (let k = 0; k < 5; k++) { a += (Math.random() - .5) * .8; px += Math.cos(a) * 5; py += Math.sin(a) * 5; x.lineTo(px, py); } x.stroke(); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
