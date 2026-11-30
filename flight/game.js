@@ -6,7 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { buildPickup, buildAK as buildAKModel, buildIgla, iglaLamp, buildMissile, buildGeran, buildGeranJet, buildFpv, buildInterceptor, buildRoofPost, carGeometries, buildSoldier, buildRaider, buildLaunchSite, buildSVD, buildRPG, buildAGS, buildGrenade, buildDocs, buildCache, buildGarage } from './models.js';
+import { buildPickup, buildAK as buildAKModel, buildIgla, iglaLamp, buildMissile, buildGeran, buildGeranJet, buildFpv, buildInterceptor, buildRoofPost, carGeometries, buildSoldier, buildRaider, buildVasilek, buildLaunchSite, buildSVD, buildRPG, buildAGS, buildGrenade, buildDocs, buildCache, buildGarage } from './models.js';
 
 const $ = s => document.querySelector(s);
 const ov = $('#ov'), o2 = ov.getContext('2d');
@@ -141,8 +141,8 @@ const WEAP = {
   ak: { name: 'АК-74 5,45 мм', rate: 10, speed: 880, spread: .0042, dmg: 1, reload: 2.4, tracerEvery: 1, kick: .012 },
   air: { name: 'Курсовые пулемёты', rate: 18, speed: 950, spread: .003, dmg: 1.8, tracerEvery: 1, kick: 0 }
 };
-const INV = { svd: false, rpg: 0, ags: false, gren: 2, fpv: 0 };
-const W = { pgun: 'ak', svdAmmo: 10, agsAmmo: 0, agsBox: 29, agsT: 0, rpgT: 0, grenT: 0, kick: 0, kickY: 0, lastShot: -99, mag: 0, weapon: 'gun', iglaT: 0, cool: 0, heat: 0, over: false, ammo: 30, reloadT: 0, shots: 0, firing: false, zoom: false, recoil: 0 };
+const INV = { svd: false, rpg: 0, ags: false, gren: 2, fpv: 0, mor: 0 };
+const W = { pgun: 'ak', svdAmmo: 10, agsAmmo: 0, agsBox: 29, agsT: 0, morBox: 0, morT: 0, morQ: 0, morCool: 0, morAim: new V3(), rpgT: 0, grenT: 0, kick: 0, kickY: 0, lastShot: -99, mag: 0, weapon: 'gun', iglaT: 0, cool: 0, heat: 0, over: false, ammo: 30, reloadT: 0, shots: 0, firing: false, zoom: false, recoil: 0 };
 const bullets = [];
 const tracerMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(.09, .09, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .14, .08).multiplyScalar(5), toneMapped: false }), 700);
 tracerMesh.frustumCulled = false; tracerMesh.count = 0; scene.add(tracerMesh);
@@ -189,9 +189,10 @@ const ak = new THREE.Group();
 function buildAK() {
   buildAKModel(ak); ak.position.set(.2, -.22, -.42); ak.rotation.y = -.04; ak.visible = false; camera.add(ak);
   buildIgla(igla); igla.visible = false; camera.add(igla);
-  buildSVD(svdM); svdM.visible = false; camera.add(svdM); buildRPG(rpgM); rpgM.visible = false; camera.add(rpgM); buildAGS(agsG); agsG.visible = false; scene.add(agsG);
+  buildSVD(svdM); svdM.visible = false; camera.add(svdM); buildRPG(rpgM); rpgM.visible = false; camera.add(rpgM); buildAGS(agsG); agsG.visible = false; scene.add(agsG); buildVasilek(morG); morG.visible = false; scene.add(morG); morMark.visible = false; morMark.renderOrder = 5; scene.add(morMark);
 }
-const igla = new THREE.Group(), svdM = new THREE.Group(), rpgM = new THREE.Group(), agsG = new THREE.Group();
+const igla = new THREE.Group(), svdM = new THREE.Group(), rpgM = new THREE.Group(), agsG = new THREE.Group(), morG = new THREE.Group();
+const morMark = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.7, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff4a2a, transparent: true, opacity: .75, depthWrite: false, depthTest: false, fog: false }));
 
 // ---------- ПЗРК «Игла» / ракеты перехватчика: захват и самонаведение ----------
 const MSL = { lockT: 0, target: null, beepT: 0, cool: 0 }, LOCK_TIME = 1.1, missiles = [];
@@ -959,7 +960,7 @@ function clearSwat() {
   for (const o of [...SWT.g.children]) if (!Object.values(swIM).includes(o) && o !== debrisIM) SWT.g.remove(o);
   for (const k in swIM) swIM[k].count = 0; for (let i = 0; i < CAP.debris; i++) debrisIM.setMatrixAt(i, ZERO); debrisIM.instanceMatrix.needsUpdate = true; debris.length = 0; debrisN = 0;
   Object.assign(SWT, { houses: [], tiles: [], terr: [], cars: [], trees: [], fences: [], fires: [], police: [], lights: [], collapse: [], cops: [], teams: [], garages: [], hostages: [], docs: [], cache: null, hostH: null, got: 0, failT: 0, outT: 0, done: false, nextT: 0 });
-  for (const q of projs) scene.remove(q.mesh); projs.length = 0; agsG.visible = false;
+  for (const q of projs) scene.remove(q.mesh); projs.length = 0; agsG.visible = false; morG.visible = false; morMark.visible = false;
 }
 let cityObjs = [];
 function setCityVisible(v) { for (const o of cityObjs) o.visible = v; for (const m of carMeshes) m.visible = v; if (!v) nightFx.visible = false; else nightFx.visible = night; }
@@ -1141,8 +1142,9 @@ const projs = [], grenProto = new THREE.Group(); buildGrenade(grenProto);
 function fireProj(type, o, v) {
   let mesh;
   if (type === 'gren') { mesh = grenProto.clone(); mesh.scale.setScalar(1.6); }
+  else if (type === 'mor') { mesh = new THREE.Group(); const m1 = new THREE.MeshStandardMaterial({ color: 0x3e4a34, roughness: .5, metalness: .4 }); mesh.add(new THREE.Mesh(new THREE.SphereGeometry(.041, 12, 10).scale(1, 1, 2.6), m1)); const tail = new THREE.Mesh(new THREE.CylinderGeometry(.016, .016, .16, 8).rotateX(Math.PI / 2), m1); tail.position.z = .15; mesh.add(tail); for (let k = 0; k < 4; k++) { const f = new THREE.Mesh(new THREE.BoxGeometry(.004, .07, .07), m1); f.position.z = .21; f.rotation.z = k * Math.PI / 4; mesh.add(f); } }
   else { mesh = new THREE.Mesh(new THREE.CylinderGeometry(type === 'rpg' ? .032 : .02, type === 'rpg' ? .032 : .02, type === 'rpg' ? .5 : .12, 8).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: type === 'rpg' ? 0x4c5a34 : 0x6a6a5a, roughness: .6 })); }
-  mesh.position.copy(o); scene.add(mesh); projs.push({ type, pos: o.clone(), vel: v.clone(), mesh, life: type === 'gren' ? 3.2 : 8, spin: new V3(R2() * 20, R2() * 20, R2() * 20) });
+  mesh.position.copy(o); scene.add(mesh); projs.push({ type, pos: o.clone(), vel: v.clone(), mesh, whistle: false, life: type === 'gren' ? 3.2 : type === 'mor' ? 25 : 8, spin: new V3(R2() * 20, R2() * 20, R2() * 20) });
 }
 function fragment(p, r, k = 1) {   // осколки: поражают без укрытия, звенят и свистят
   for (let i = 0; i < 18; i++) fx('spark', p.clone(), .45, .5 + Math.random() * .4, new V3(R2() * 90, Math.random() * 40, R2() * 90));
@@ -1155,11 +1157,13 @@ function projBoom(q) {
   const p = q.pos.clone(); scene.remove(q.mesh);
   if (q.type === 'rpg') { explosion(p, 1.1); swatBlast(p, .85); fragment(p, 6, 1); }
   else if (q.type === 'ags') { explosion(p, .5); swatBlast(p, .32); fragment(p, 5, .6); }
+  else if (q.type === 'mor') { explosion(p, 1.35); swatBlast(p, .95); fragment(p, 12, 1.4); }
   else { explosion(p, .55); swatBlast(p, .3); fragment(p, 8, 1); }
 }
 function updProjs(dt) {
   for (let i = projs.length - 1; i >= 0; i--) { const q = projs[i]; q.life -= dt; const p0 = q.pos.clone();
-    q.vel.y -= 9.81 * dt * (q.type === 'rpg' ? .35 : 1); q.pos.addScaledVector(q.vel, dt); q.mesh.position.copy(q.pos);
+    q.vel.y -= 9.81 * dt * (q.type === 'rpg' ? .35 : q.type === 'mor' ? MOR_G : 1);
+    if (q.type === 'mor' && !q.whistle && q.vel.y < 0 && q.pos.y < -q.vel.y * 2.2) { q.whistle = true; sfx.whistle(q.pos); } q.pos.addScaledVector(q.vel, dt); q.mesh.position.copy(q.pos);
     if (q.type === 'gren') { q.mesh.rotation.x += q.spin.x * dt; q.mesh.rotation.z += q.spin.z * dt; } else q.mesh.lookAt(q.pos.clone().add(q.vel));
     if (q.type === 'rpg' && Math.random() < .9) fx('smoke', q.pos.clone(), .9, 1.6, new V3(R2(), .5, R2()), 0xbdbdbd);
     let boom = q.life <= 0 && q.type === 'gren' || q.life <= 0;
@@ -1175,12 +1179,22 @@ function throwGrenade() {
   if (INV.gren <= 0) { flashWarn('Гранат нет — купите в магазине', true); return; }
   INV.gren--; W.grenT = 1.1; const f = camera.getWorldDirection(new V3()); fireProj('gren', camera.localToWorld(new V3(.2, -.1, -.5)), f.multiplyScalar(17).add(new V3(0, 4, 0))); audio.play('whoosh', { g: .6, rate: 1.2 }); audio.play('lever2', { g: .4, rate: 1.6 }); subButtons();
 }
+const MOR_G = 2.4, MOR_EL = 1.05;   // ускоренная баллистика мины и угол возвышения
+function morRange() { return clamp(25 * Math.pow(20, (look.pitch + .35) / .85), 25, 500); }
+function morLoad() { if (W.morT > 0 || INV.mor <= 0) return; INV.mor--; W.morT = 3.2; audio.play('metaldrop', { g: .6, rate: .7 }); audio.play('lever1', { g: .8, rate: .8, at: 1.1 }); audio.play('lever2', { g: .8, rate: .75, at: 2.4 }); subButtons(); }
+function morShot() {   // выстрел: мина по навесной траектории в точку прицеливания с рассеиванием
+  const o = morG.userData.pitch.localToWorld(new V3(0, 0, -1.5)), to = W.morAim.clone(), dist = Math.hypot(to.x - o.x, to.z - o.z) * (1 + R2() * .035);
+  const dir = new V3(to.x - o.x, 0, to.z - o.z).normalize().applyAxisAngle(Y, R2() * .012), g = 9.81 * MOR_G, v = Math.sqrt(g * dist / Math.sin(2 * MOR_EL));
+  fireProj('mor', o, dir.multiplyScalar(v * Math.cos(MOR_EL)).setY(v * Math.sin(MOR_EL)));
+  fx('flash', o.clone(), 2.2, .12); fx('smoke', o.clone(), 3, 2.5, new V3(0, 1.5, 0), 0xc8c4bc); fx('dust', morG.position.clone().setY(.2), 3, 1.6, new V3(0, .4, 0), 0x9a8a70);
+  sfx.mortar(); W.recoil = 1; shake = Math.max(shake, .35);
+}
 function cycleGun() {
-  if (mode !== 'swat' || sub !== 'foot') return;
-  const own = ['ak', INV.svd && 'svd', INV.rpg > 0 && 'rpg', INV.ags && 'ags'].filter(Boolean), cur = own.indexOf(W.pgun);
+  if (mode !== 'swat' || sub !== 'foot' || W.morQ > 0) return;
+  const own = ['ak', INV.svd && 'svd', INV.rpg > 0 && 'rpg', INV.ags && 'ags', (INV.mor > 0 || W.morBox > 0) && 'mor'].filter(Boolean), cur = own.indexOf(W.pgun);
   if (W.pgun === 'ak' || W.pgun === 'svd') W[W.pgun + 'Ammo'] = W.ammo;
   W.pgun = own[(cur + 1) % own.length]; if (W.pgun === 'ak') W.ammo = W.akAmmo ?? 30; if (W.pgun === 'svd') W.ammo = W.svdAmmo ?? 10;
-  W.reloadT = 0; scopeOff(); sfx.click(); subButtons();
+  W.reloadT = 0; scopeOff(); sfx.click(); if (W.pgun === 'mor' && W.morBox <= 0) morLoad(); subButtons();
 }
 // магазин: оружие и снаряжение за очки
 const SHOP = [
@@ -1188,6 +1202,7 @@ const SHOP = [
   { id: 'rpg', name: 'РПГ-18 «Муха» ×2', text: 'Два одноразовых гранатомёта: пробивает стену, рушит комнату.', price: 1200, ok: () => true, buy: () => INV.rpg += 2 },
   { id: 'ags', name: 'АГС-17 «Пламя»', text: 'Станковый гранатомёт на треноге, 2 короба по 29 гранат, навесной огонь.', price: 4000, ok: () => !INV.ags, buy: () => { INV.ags = true; W.agsAmmo = 29; W.agsBox = 29; } },
   { id: 'agsb', name: 'Короб к АГС', text: '+29 выстрелов ВОГ-17.', price: 800, ok: () => INV.ags, buy: () => W.agsAmmo += 29 },
+  { id: 'mor', name: 'Миномёт 2Б9 «Василёк»', text: '82-мм автоматический миномёт: кассета из 4 мин, навесной огонь по точке на земле. Каждая покупка — ещё кассета.', price: 2000, ok: () => true, buy: () => INV.mor++ },
   { id: 'gren', name: 'Гранаты Ф-1 ×3', text: 'Ручные осколочные, бросок кнопкой «Граната».', price: 600, ok: () => true, buy: () => INV.gren += 3 },
   { id: 'fpv', name: 'Ударный FPV', text: '+1 FPV к следующей операции.', price: 1500, ok: () => true, buy: () => INV.fpv++ },
   { id: 'med', name: 'Аптечка', text: 'Полное восстановление здоровья.', price: 500, ok: () => hp < 100, buy: () => hp = 100 }
@@ -1441,7 +1456,7 @@ function pickUpgrade(u) {
 }
 const best = JSON.parse(store.get('pvo-best', '{}') || '{}');
 function startGame(m) {
-  mode = m; Object.assign(INV, { svd: false, rpg: 0, ags: false, gren: 2, fpv: 0 }); Object.assign(W, { pgun: 'ak', svdAmmo: 10, agsAmmo: 0, agsBox: 29 }); W.weapon = 'gun'; W.iglaT = 0; igla.visible = false; UP = freshUp(); upT = 0; MSL.target = null; MSL.lockT = 0; for (const x of missiles) scene.remove(x.mesh); missiles.length = 0; sub = 'truck'; wave = 0; queue = []; breakT = 4; score = 0; kills = 0; leaks = 0; hp = 100; W.heat = 0; W.over = false; W.ammo = 30; W.reloadT = 0; scopeOff();
+  mode = m; Object.assign(INV, { svd: false, rpg: 0, ags: false, gren: 2, fpv: 0, mor: 0 }); Object.assign(W, { pgun: 'ak', svdAmmo: 10, agsAmmo: 0, agsBox: 29, morBox: 0, morT: 0, morQ: 0 }); W.weapon = 'gun'; W.iglaT = 0; igla.visible = false; UP = freshUp(); upT = 0; MSL.target = null; MSL.lockT = 0; for (const x of missiles) scene.remove(x.mesh); missiles.length = 0; sub = 'truck'; wave = 0; queue = []; breakT = 4; score = 0; kills = 0; leaks = 0; hp = 100; W.heat = 0; W.over = false; W.ammo = 30; W.reloadT = 0; scopeOff();
   for (const d of drones) scene.remove(d.mesh); drones.length = 0; bullets.length = 0; columns.length = 0;
   IC.on = false; IC.mesh && (IC.mesh.visible = false); clearCable(); OP.props.visible = false;
   clearAllies(); RD.on = false; RD.dead = 0; RS.g.visible = false; if (RD.mesh) RD.mesh.visible = false;
@@ -1587,7 +1602,7 @@ function setupControls0() {
 function subButtons() {
   if (mode !== 'swat') $('#bAssault').hidden = true;
   if (mode !== 'swat' || sub !== 'foot') { $('#bWing').hidden = true; $('#bGun').hidden = true; $('#bGren').hidden = true; }
-  else { $('#bGun').hidden = false; $('#bGun').textContent = { ak: 'АК-74', svd: 'СВД', rpg: '«Муха»', ags: 'АГС-17' }[W.pgun]; $('#bGren').hidden = false; $('#bGren').textContent = `Граната · ${INV.gren}`; }
+  else { $('#bGun').hidden = false; $('#bGun').textContent = { ak: 'АК-74', svd: 'СВД', rpg: '«Муха»', ags: 'АГС-17', mor: '«Василёк»' }[W.pgun]; $('#bGren').hidden = false; $('#bGren').textContent = `Граната · ${INV.gren}`; }
   if (mode === 'raid' || sub === 'raid') {
     const fl = sub === 'raid';
     $('#bExit').hidden = fl; $('#bExit').textContent = fl ? 'Вернуться' : `Пуск · ${RD.stock}`; $('#bExit').classList.toggle('on', !fl && RD.stock > 0);
@@ -1599,7 +1614,7 @@ function subButtons() {
     $('#bExit').hidden = fp; $('#bExit').textContent = fp ? 'Вернуться' : `Взлёт · ${OP.stock}`; $('#bExit').classList.toggle('on', !fp && OP.stock > 0);
     $('#bMsl').textContent = fp ? (IC.acro ? 'АКРО' : 'СТАБ') : (OP.link === 'fiber' ? 'Оптоволокно' : 'Радио');
     $('#bMsl').classList.toggle('on', false); $('#bMsl').hidden = fp || mode === 'swat'; $('#bReload').hidden = fp; fireBtn.textContent = fp ? 'ПОДРЫВ' : 'ОГОНЬ';
-    $('#wName').textContent = fp ? `${mode === 'swat' ? 'Ударный FPV' : 'Перехватчик'} · ${IC.link === 'fiber' ? 'оптоволокно' : 'радио 5,8 ГГц'}` : { ak: WEAP.ak.name, svd: WEAP.svd.name, rpg: 'РПГ-18 «Муха»', ags: 'АГС-17 «Пламя»' }[W.pgun] || WEAP.ak.name;
+    $('#wName').textContent = fp ? `${mode === 'swat' ? 'Ударный FPV' : 'Перехватчик'} · ${IC.link === 'fiber' ? 'оптоволокно' : 'радио 5,8 ГГц'}` : { ak: WEAP.ak.name, svd: WEAP.svd.name, rpg: 'РПГ-18 «Муха»', ags: 'АГС-17 «Пламя»', mor: '2Б9 «Василёк»' }[W.pgun] || WEAP.ak.name;
     if (mode === 'swat') { $('#bMsl').hidden = true; const bw = $('#bWing'); bw.hidden = fp; bw.textContent = `Крыло · ${RD.stock}`; bw.classList.toggle('on', RD.stock > 0); }
     $('#bAssault').hidden = true;
     return;
@@ -1640,7 +1655,7 @@ function toggleExit() {
   scopeOff(); subButtons();
 }
 const magOf = () => W.pgun === 'svd' ? 10 : UP.mag;
-function reload() { if (sub !== 'foot' || W.reloadT > 0 || W.ammo === magOf() || W.pgun === 'rpg' || W.pgun === 'ags') return; W.reloadT = (W.pgun === 'svd' ? WEAP.svd : WEAP.ak).reload; sfx.reload(); }
+function reload() { if (sub === 'foot' && W.pgun === 'mor') { if (W.morBox < 4 && !W.morQ && INV.mor > 0) morLoad(); return; } if (sub !== 'foot' || W.reloadT > 0 || W.ammo === magOf() || W.pgun === 'rpg' || W.pgun === 'ags') return; W.reloadT = (W.pgun === 'svd' ? WEAP.svd : WEAP.ak).reload; sfx.reload(); }
 const keys = new Set();
 const KM = { 'й': 'q', 'ц': 'w', 'ф': 'a', 'ы': 's', 'в': 'd', 'у': 'e', 'к': 'r', 'я': 'z', 'с': 'c', 'з': 'p', 'п': 'g', 'а': 'f', 'и': 'b' };
 const keyOf = e => e.key.length === 1 ? (KM[e.key.toLowerCase()] || e.key.toLowerCase()) : e.key;
@@ -1670,6 +1685,8 @@ function weaponTick(dt) {
   W.cool = Math.max(W.cool - dt, -1 / 30); W.recoil = Math.max(0, W.recoil - dt * 8); W.kick *= Math.max(0, 1 - dt * 9); W.kickY *= Math.max(0, 1 - dt * 9);
   if (W.reloadT > 0) { W.reloadT -= dt; if (W.reloadT <= 0) W.ammo = magOf(); }
   W.rpgT -= dt; W.grenT -= dt; if (W.agsT > 0) W.agsT -= dt;
+  if (W.morT > 0) { W.morT -= dt; if (W.morT <= 0) { W.morBox = 4; subButtons(); } }
+  if (W.morQ > 0 && mode === 'swat') { W.morCool -= dt; if (W.morCool <= 0) { W.morCool = .38; W.morQ--; W.morBox--; morShot(); if (W.morBox <= 0 && INV.mor > 0) setTimeout(morLoad, 700); } }
   muzzleFlash.visible = false;
   if (!W.firing || state !== 'play') return;
   if (mode === 'plane') {
@@ -1687,6 +1704,9 @@ function weaponTick(dt) {
   if (W.weapon === 'msl') { W.firing = false; fireBtn.classList.remove('on'); if (W.iglaT <= 0) launchMissile(); return; }
   if (sub === 'foot' && W.pgun === 'rpg') { W.firing = false; fireBtn.classList.remove('on'); if (W.rpgT > 0 || INV.rpg <= 0) return; INV.rpg--; W.rpgT = 1.4;
     const o = camera.localToWorld(new V3(.14, -.1, -.7)); fireProj('rpg', o, _camF.clone().multiplyScalar(115)); sfx.launch(); fx('smoke', camera.localToWorld(new V3(.14, -.1, .9)), 2.5, 2, new V3(0, .5, 0), 0xcfcfcf); if (INV.rpg <= 0) setTimeout(() => { W.pgun = 'ak'; subButtons(); }, 900); subButtons(); return; }
+  if (sub === 'foot' && W.pgun === 'mor') { W.firing = false; fireBtn.classList.remove('on'); if (W.morT > 0 || W.morQ > 0) return;
+    if (W.morBox <= 0) { if (INV.mor > 0) morLoad(); else flashWarn('Мин нет — купите кассету в магазине', true); return; }
+    W.morQ = W.morBox; W.morCool = 0; return; }
   if (sub === 'foot' && W.pgun === 'ags') { if (W.agsT > 0) return; if (W.agsBox <= 0) { if (W.agsAmmo > 0) { W.agsT = 4; const n = Math.min(29, W.agsAmmo); W.agsAmmo -= n; W.agsBox = n; sfx.reload(); } return; }
     while (W.cool <= 0 && W.agsBox > 0) { W.cool += 1 / 6.5; W.agsBox--; const o = agsG.userData.pitch.localToWorld(new V3(0, .02, -.66)); fireProj('ags', o, _camF.clone().multiplyScalar(185)); sfx.ags(o); W.recoil = 1; } return; }
   if (sub === 'truck') {
@@ -1749,6 +1769,10 @@ function updCamera(dt) {
     ak.rotation.x = W.recoil * .04; ak.visible = view === 'fp' && W.weapon !== 'msl' && !W.zoom && W.pgun === 'ak';
     svdM.visible = view === 'fp' && !W.zoom && W.pgun === 'svd'; svdM.position.set(.2, -.22 + Math.sin(player.bob * 2) * .006, -.42 + W.recoil * .05); svdM.rotation.x = W.recoil * .08;
     rpgM.visible = view === 'fp' && W.pgun === 'rpg' && INV.rpg > 0 && W.rpgT < .6;
+    morG.visible = morMark.visible = mode === 'swat' && W.pgun === 'mor';
+    if (morG.visible) { const f = fwdOf(look.yaw), side = new V3(-f.z, 0, f.x); morG.position.copy(player.pos).addScaledVector(f, 1.5).addScaledVector(side, 1.75).setY(player.pos.y); camera.position.y -= .55; morG.rotation.y = look.yaw; morG.userData.pitch.rotation.x = MOR_EL;
+      W.morAim.copy(player.pos).addScaledVector(f, morRange()).setY(.12); if (!morMark.userData.s) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex, color: 0xff5a30, transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, fog: false })); sp.scale.setScalar(.085); sp.position.y = .4; sp.renderOrder = 6; morMark.add(sp); morMark.userData.s = sp; }
+      morMark.position.copy(W.morAim); morMark.scale.setScalar(1 + morRange() / 160); morMark.material.opacity = .45 + Math.sin(performance.now() / 160) * .25; }
     agsG.visible = mode === 'swat' && W.pgun === 'ags'; if (agsG.visible) { agsG.position.copy(player.pos).addScaledVector(fwdOf(look.yaw), .9); agsG.rotation.y = look.yaw; agsG.userData.pitch.rotation.x = look.pitch; camera.position.y -= .75; }
   }
   // труба ПЗРК на плече: опускается при смене трубы, качается при ходьбе
@@ -1768,7 +1792,7 @@ function footTick(dt, kx, ky) {
   const mv = f.clone().multiplyScalar(-my).addScaledVector(r, mx); if (mv.lengthSq() > 1) mv.normalize();
   const np = player.pos.clone().addScaledVector(mv, sp * dt);
   if (mode === 'op') { if (onRoof(np, .9)) player.pos.copy(np); }
-  else if (mode === 'swat') { if (W.pgun === 'ags') return; const a = houseHit(np.clone().setY(player.pos.y + 1)), b = houseHit(np.clone().setY(player.pos.y + 1.6)), door = h => !h || (h.t && h.t.door) || h.kind === 'glass'; if (door(a) && door(b) && !underStair(np, player.pos.y) && !SWT.cars.some(c => !c.wreck && c.mesh.position.distanceTo(np) < 2)) player.pos.copy(np); }
+  else if (mode === 'swat') { if (W.pgun === 'ags' || W.pgun === 'mor') return; const a = houseHit(np.clone().setY(player.pos.y + 1)), b = houseHit(np.clone().setY(player.pos.y + 1.6)), door = h => !h || (h.t && h.t.door) || h.kind === 'glass'; if (door(a) && door(b) && !underStair(np, player.pos.y) && !SWT.cars.some(c => !c.wreck && c.mesh.position.distanceTo(np) < 2)) player.pos.copy(np); }
   else if (!hitBuilding(new V3(np.x, 1, np.z)) && riverDist(np.x, np.z) > RIVER_W / 2 + 1 && np.distanceTo(truck.pos) > 2.2) player.pos.copy(np);
   if (mode === 'swat') {   // подъём по лестнице, падение в проём или с разрушенного перекрытия
     const sup = swFloor(player.pos, player.pos.y);
@@ -1953,6 +1977,8 @@ const sfx = {   // все звуки — записи (см. sfx/CREDITS.txt); �
   glass(pos) { const a = audio; if (!a.ctx) return; const q = sfx.at(pos, 10); a.play(sfx.pick('glass1', 'glass2'), { g: .9, rate: .9 + Math.random() * .2, at: q.at, dest: q.dest }); },
   collapse(pos) { const a = audio; if (!a.ctx) return; const q = sfx.at(pos, 40); a.play('rumble', { g: 1.4, rate: .55, at: q.at, dest: q.dest, verb: .8 }); for (let i = 0; i < 7; i++) a.play(sfx.pick('wooddrop', 'metaldrop'), { g: .6, rate: .5 + Math.random() * .4, at: q.at + Math.random() * 2.5, dest: q.dest }); },
   flashbang(pos) { const a = audio; if (!a.ctx) return; const q = sfx.at(pos, 25); a.play('boom2', { g: 1.3, rate: 1.35, hp: 400, at: q.at, dest: q.dest, verb: .7, echo: .6 }); },
+  mortar() { const a = audio; a.play('boom1', { g: 1.2, rate: 1.35, lp: 900, verb: .5, echo: .6 }); a.play('rpg_fire', { g: .7, rate: .6, lp: 2500 }); a.play('metal2', { g: .3, rate: .7, at: .05 }); },
+  whistle(pos) { const a = audio; if (!a.ctx) return; const q = sfx.at(pos, 40); a.play(sfx.pick('flyby1', 'flyby3', 'flyby5'), { g: 1.1, rate: .42, at: q.at, dest: q.dest }); },
   ags(pos) { audio.play('ags_fire', { g: 1.1, rate: .95 + Math.random() * .1, echo: .3 }); },
   shrapnel(pos, k = 1) {   // осколки: записи пролёта, вокруг слушателя, и щелчки попаданий
     const a = audio; if (!a.ctx) return; const d = pos.distanceTo(camera.position); if (d > 260) return; const at = d / 343, near = clamp(1 - d / 60, .2, 1);
@@ -2045,6 +2071,7 @@ function hudTick(dt) {
   else if (sub === 'fpv') { $('#wInfo').textContent = `запас ${OP.stock} · заряд ${Math.round(IC.bat * 100)}% · ${IC.link === 'fiber' ? 'кабель ' + (IC.cableLen / 1000).toFixed(1) + ' км' : 'сигнал ' + Math.round(IC.sig * 100) + '%'}`; $('#wBar').style.width = IC.bat * 100 + '%'; $('#wBar').style.background = IC.bat > .25 ? 'var(--amber)' : 'var(--red)'; }
   else if (sub === 'truck') { $('#wInfo').textContent = `лента · ${Math.round(Math.abs(truck.v) * 3.6)} км/ч${W.mag ? ' · ×' + W.mag : ''}`; $('#wBar').style.width = '0%'; }
   else if (W.pgun === 'rpg') { $('#wName').textContent = 'РПГ-18 «Муха»'; $('#wInfo').textContent = `выстрелов: ${INV.rpg}`; $('#wBar').style.width = '0%'; }
+  else if (W.pgun === 'mor') { $('#wName').textContent = '2Б9 «Василёк» 82 мм'; $('#wInfo').textContent = W.morT > 0 ? 'заряжание кассеты…' : `${W.morBox} / 4 · кассет ${INV.mor} · дальность ${Math.round(morRange())} м`; $('#wBar').style.width = (W.morBox / 4 * 100) + '%'; }
   else if (W.pgun === 'ags') { $('#wName').textContent = 'АГС-17 «Пламя»'; $('#wInfo').textContent = W.agsT > 0 ? 'смена короба…' : `${W.agsBox} / 29 · запас ${W.agsAmmo}`; $('#wBar').style.width = (W.agsBox / 29 * 100) + '%'; }
   else { if (W.pgun === 'svd') $('#wName').textContent = WEAP.svd.name; $('#wInfo').textContent = W.reloadT > 0 ? 'перезарядка…' : `${W.ammo} / ${magOf()}`; $('#wBar').style.width = (W.ammo / magOf() * 100) + '%'; $('#wBar').style.background = 'var(--amber)'; }
   subButtons();
@@ -2131,7 +2158,7 @@ function loop(t) {
   truckPhysics(0, 0, 0); updCamera(.016); view = 'fp';
   initAudioUI(); $('#load').hidden = true; state = 'menu'; renderMenu(); show('menu'); checkRotate();
   requestAnimationFrame(loop);
-  if (location.search.includes('debug')) window.__g = { st, truck, player, look, drones, W, joyL, joyR, input, step: (sec, h = 1 / 60) => { for (let t = 0; t < sec; t += h) { if (sub === 'fpv') icTick(h, 0, 0, 0, 0); else if (sub === 'raid') rdTick(h, 0, 0); else if (sub === 'foot') footTick(h, 0, 0); allyTick(h); if (mode === 'swat') swatTick(h); updFx(h); weaponTick(h); updDrones(h); updBullets(h); updCable(h); } }, get shots() { return W.shots; }, FX, shootTest: (o, d) => shoot(o, d, null, WEAP.ak), bulletsN: () => bullets.length, stepWalk: (sec) => { for (let t = 0; t < sec; t += 1 / 60) footTick(1 / 60, 0, -1); }, audio, boom: (x, y, z, k) => explosion(new V3(x, y, z), k), INV, fireProj, throwGrenade, cycleGun, openShop, projs, get hp() { return hp; }, SWT, swatBlast, houseHit, startGame, spawnUav, spawnFpv, IC, OP, RD, RS, launchRaid, rdDetonate, allies, get allyKills() { return allyKills; }, cars, launchIC, icDetonate, cycleScope, get mag() { return W.mag; }, missiles, MSL, get UP() { return UP; }, launchMissile, toggleIgla, toggleNight, get night() { return night; }, thermal, igla, openUpgrade, get qi() { return qi; }, setQ: v => { qi = v; applyQuality(true); }, get composer() { return composer; }, scene, camera, renderer, sun, pickUpgrade, get upPool() { return upPool; }, get state() { return state; }, get sub() { return sub; }, toggleExit, get hp() { return hp; }, get score() { return score; }, setView: v => { view = v; } };
+  if (location.search.includes('debug')) window.__g = { morMark, morG, st, truck, player, look, drones, W, joyL, joyR, input, step: (sec, h = 1 / 60) => { for (let t = 0; t < sec; t += h) { if (sub === 'fpv') icTick(h, 0, 0, 0, 0); else if (sub === 'raid') rdTick(h, 0, 0); else if (sub === 'foot') footTick(h, 0, 0); allyTick(h); if (mode === 'swat') swatTick(h); updFx(h); weaponTick(h); updDrones(h); updBullets(h); updCable(h); } }, get shots() { return W.shots; }, FX, shootTest: (o, d) => shoot(o, d, null, WEAP.ak), bulletsN: () => bullets.length, stepWalk: (sec) => { for (let t = 0; t < sec; t += 1 / 60) footTick(1 / 60, 0, -1); }, audio, boom: (x, y, z, k) => explosion(new V3(x, y, z), k), INV, fireProj, throwGrenade, cycleGun, openShop, projs, get hp() { return hp; }, SWT, swatBlast, houseHit, startGame, spawnUav, spawnFpv, IC, OP, RD, RS, launchRaid, rdDetonate, allies, get allyKills() { return allyKills; }, cars, launchIC, icDetonate, cycleScope, get mag() { return W.mag; }, missiles, MSL, get UP() { return UP; }, launchMissile, toggleIgla, toggleNight, get night() { return night; }, thermal, igla, openUpgrade, get qi() { return qi; }, setQ: v => { qi = v; applyQuality(true); }, get composer() { return composer; }, scene, camera, renderer, sun, pickUpgrade, get upPool() { return upPool; }, get state() { return state; }, get sub() { return sub; }, toggleExit, get hp() { return hp; }, get score() { return score; }, setView: v => { view = v; } };
   if ('serviceWorker' in navigator && window.isSecureContext && !window.Capacitor && location.protocol === 'https:') {   // новая версия: проверяем обновление при каждом открытии и перезагружаемся, когда она взяла управление
     const had = !!navigator.serviceWorker.controller; let reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded) { reloaded = true; location.reload(); } });

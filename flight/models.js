@@ -543,6 +543,24 @@ export function buildAGS(g) {   // АГС-17 на треноге
   mk(P, new THREE.BoxGeometry(.06, .08, .1), dark, -.06, .12, -.05);
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
 }
+export function buildVasilek(g) {   // 82-мм автоматический миномёт 2Б9 «Василёк» на колёсном лафете
+  const olive = std(0x46502f, .65, .3), dark = std(0x1c1e1a, .6, .45), steel = std(0x30332f, .45, .7), tyre = std(0x141414, .95, 0);
+  for (const s of [-1, 1]) { const w = mk(g, new THREE.CylinderGeometry(.36, .36, .16, 22).rotateZ(Math.PI / 2), tyre, s * .62, .36, .05); mk(g, new THREE.CylinderGeometry(.2, .2, .17, 16).rotateZ(Math.PI / 2), olive, s * .62, .36, .05); }
+  mk(g, new THREE.CylinderGeometry(.05, .05, 1.2, 10).rotateZ(Math.PI / 2), steel, 0, .36, .05);   // ось
+  mk(g, new THREE.BoxGeometry(.7, .14, .5), olive, 0, .5, .05);   // станок
+  for (const s of [-1, 1]) { const tr = mk(g, new THREE.BoxGeometry(.08, .08, 1.5), olive, s * .25, .3, .8); tr.rotation.set(-.22, s * -.12, 0); mk(g, new THREE.BoxGeometry(.2, .04, .14), steel, s * .34, .06, 1.5); }   // станины и сошники
+  mk(g, new THREE.BoxGeometry(.55, .04, .5), steel, 0, .58, .05);   // щиток-платформа
+  const P = new THREE.Group(); P.position.set(0, .72, .05); g.add(P); g.userData.pitch = P;
+  mk(P, new THREE.CylinderGeometry(.065, .075, 1.75, 16).rotateX(Math.PI / 2), olive, 0, 0, -.55);   // ствол
+  mk(P, new THREE.CylinderGeometry(.09, .09, .16, 16).rotateX(Math.PI / 2), dark, 0, 0, -1.45);   // дульный срез
+  for (let i = 0; i < 6; i++) mk(P, new THREE.CylinderGeometry(.085, .085, .03, 16).rotateX(Math.PI / 2), dark, 0, 0, -.1 - i * .12);   // рёбра охлаждения
+  mk(P, new THREE.BoxGeometry(.24, .26, .5), dark, 0, .02, .45);   // казённик с затвором
+  const cas = mk(P, new THREE.BoxGeometry(.2, .14, .5), std(0x5a6040, .7, .25), .2, .08, .45); g.userData.cas = cas;   // кассета на 4 мины
+  for (let i = 0; i < 4; i++) mk(P, new THREE.CylinderGeometry(.04, .04, .48, 10).rotateX(Math.PI / 2), std(0x3e4a34, .5, .4), .2 + (i % 2 - .5) * .09, .14, .45 + 0 * i).visible = true;
+  for (const s of [-1, 1]) mk(P, new THREE.CylinderGeometry(.07, .07, .1, 14).rotateZ(Math.PI / 2), steel, s * .16, 0, .2);   // цапфы
+  mk(P, new THREE.BoxGeometry(.06, .1, .12), dark, -.16, .16, .25);   // прицел
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+}
 export function buildGrenade(g) {   // Ф-1 «лимонка»
   const ribbed = std(0x4a5532, .75, .2), metal = std(0x8a8a80, .4, .8);
   mk(g, new THREE.SphereGeometry(.03, 10, 8), ribbed, 0, 0, 0, 0, 0, 0, false).scale.set(1, 1.3, 1);
