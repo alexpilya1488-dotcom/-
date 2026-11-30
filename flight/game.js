@@ -2149,12 +2149,13 @@ const MODES = [
   { id: 'op', name: 'Оператор FPV-перехватчика', text: 'Пост на крыше 16-этажки: АК-74 и FPV-перехватчики с настоящей физикой полёта. Радио — быстрее, но помехи и РЭБ; оптоволокно — без помех, но кабель 8 км. Таранте «Герани» на подлёте к городу.' },
   { id: 'swat', name: 'Спецоперация: ударные БПЛА полиции', text: 'Вооружённые террористы засели в домах посёлка и стреляют из окон. Оператор полиции наводит ударные FPV: проломы стен, выбитые окна, обрушение домов, горящие машины. Обезвредьте всех.' },
   { id: 'raid', name: '«Налётчик» против «Гераней»', text: 'Ударный БПЛА-перехватчик самолётного типа: старт с катапульты за городом, физика крыла со сваливанием, таран и подрыв боевой части рядом с «Геранью». Запас 6 «Налётчиков», +2 за волну.' },
+  { id: 'para', href: 'para.html', name: 'Десант: побег из тюрьмы', text: 'Новый режим с реалистичными людьми и анимациями. Прыжок с транспортного самолёта, парашют, тихий подкоп лопатами под камеру друга или шумный штурм с С4 и РПГ-7, стройка, рюкзак, вертолёт для отхода. Управление как в мобильных шутерах.' },
   { hidden: true, id: 'plane', name: 'Перехватчик', text: 'Лёгкий самолёт с курсовыми пулемётами. Взлёт с аэродрома, БПЛА заходят на Москву со всех сторон — догоняйте и сбивайте.' }
 ];
 function renderMenu() {
   $('#modes').replaceChildren(...MODES.filter(m => !m.hidden).map(m => { const b = document.createElement('button'); b.className = 'card';
     b.append(Object.assign(document.createElement('b'), { textContent: m.name }), Object.assign(document.createElement('span'), { textContent: m.text }), Object.assign(document.createElement('span'), { className: 'best', textContent: best[m.id] ? 'Рекорд: ' + best[m.id].toLocaleString('ru-RU') : 'Рекорда пока нет' }));
-    b.addEventListener('click', () => startGame(m.id)); return b; }));
+    b.addEventListener('click', () => m.href ? (location.href = m.href) : startGame(m.id)); return b; }));
 }
 function pause() { if (state !== 'play') return; state = 'pause'; W.firing = false; show('pause'); $('#pShop').hidden = mode !== 'swat'; $('#pQual').textContent = `Тени ${renderer.shadowMap.enabled ? sun.shadow.mapSize.x + ' px' : 'выключены'}, разрешение ×${pixelRatio}${QUALS[qi].post ? ', свечение и цветокоррекция' : ''}.`; }
 function resume() { state = 'play'; show(null); last = performance.now(); wakeAudio(); }
