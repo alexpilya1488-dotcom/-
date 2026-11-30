@@ -1,7 +1,7 @@
 // режим «Десант: побег» — сценарий, игрок, управление, интерфейс
 import * as THREE from 'three';
 import { renderer, scene, camera, V3, clamp, lerp, R2, $, store, A, loadAssets, audio, pick, input, bindJoy, bindLook, bindBtn, FX, fx, updFx, boom, resize, applyQ, Q, sunFollow, ov2, hemi, sun } from './core.js';
-import { buildWorld, hAt, groundAt, collide, rayCols, colsNear, cols, PR, BLK, CELL, cells, friendCell, inCell, inPrison, LZ, DZ, TUN, tunFloor, tunConstrain, tunStart, tunDig, BUILD, buildGhost, hideGhost, canPlace, place, breach, segs, holes } from './world.js';
+import { buildWorld, hAt, groundAt, collide, rayCols, colsNear, cols, PR, BLK, CELL, cells, friendCell, inCell, inPrison, LZ, DZ, TUN, tunFloor, tunConstrain, tunStart, tunDig, BUILD, buildGhost, hideGhost, canPlace, place, breach, segs, holes, damageArea, decal, updDebris, towers, barrels } from './world.js';
 import { prepClips, Char, guards, G, spawnGuards, guardsTick, raiseAlarm, followTick, trail, pushTrail, rayChar, tracer, updTracers, hitFx, makeNoise, updNoise, noise, canSee, rpgModel } from './actors.js';
 import { PLANE, buildPlane, planeTick, toPlane, buildChute, HELI, buildHeli, heliTick } from './vehicles.js';
 
@@ -25,7 +25,7 @@ const voices = {};
   $('#load').hidden = true; $('#menu').hidden = false; menuCam();
   $('#mQual').textContent = 'Графика: ' + (Q.level ? 'высокая' : 'низкая');
   requestAnimationFrame(loop);
-  if (location.search.includes('debug')) window.__p = { S, get P() { return P; }, squad, get friend() { return friend; }, guards, G, INV, st, look, ctl, TUN, start, step, cells, friendCell, HELI, PLANE, setPhase: p => S.phase = p, tunStart, tunDig, act: () => doAct(), dig: (s) => { for (let t = 0; t < s; t += 1 / 30) digTick(1 / 30, true); }, segs, BUILD };
+  if (location.search.includes('debug')) window.__p = { S, get P() { return P; }, get squad() { return squad; }, get friend() { return friend; }, guards, G, INV, st, look, ctl, TUN, start, step, cells, friendCell, HELI, PLANE, setPhase: p => S.phase = p, tunStart, tunDig, act: () => doAct(), dig: (s) => { for (let t = 0; t < s; t += 1 / 30) digTick(1 / 30, true); }, segs, BUILD };
 })();
 function menuCam() { camera.position.set(-140, 60, 150); camera.lookAt(0, 0, -20); sunFollow(new V3(0, 0, 0)); }
 $('#mStart').addEventListener('click', () => { audio.start(); start(); });
@@ -37,7 +37,7 @@ function start() {
   if (S.phase !== 'menu') { location.reload(); return; }
   $('#menu').hidden = true; $('#hud').hidden = false; S.phase = 'plane'; S.t = 0; S.time = 0; look.yaw = Math.PI / 2; look.pitch = -.08;
   P = new Char('para', 'Вы'); P.hold('ak'); P.maxHp = 100;
-  squad = ['Гром', 'Сокол', 'Кедр'].map((n, i) => { const c = new Char('para', n); c.hold('ak'); return { c, name: n, slot: 2.4 * (i + 1) + 1.2 }; });
+  squad = ['Гром', 'Сокол', 'Кедр'].map((n, i) => { const c = new Char('para', n); c.hold('ak'); return { c, name: n, slot: 2.4 * (i + 1) + 1.2, sector: (i - 1) * .9 + (i === 1 ? Math.PI : 0) }; });
   const fc = friendCell(); friend = { c: new Char('friend', 'Друг'), friend: true, freed: false, slot: 1.4 }; friend.c.pos.set(fc.x1 - 1, 0, fc.side === 'n' ? fc.z0 + 1.3 : fc.z1 - 1.3); friend.c.yaw = fc.side === 'n' ? Math.PI : 0; friend.c.play('F', 'Sitting_Idle_Loop'); friend.c.pos.y = .02;
   spawnGuards();
   lamp = new THREE.SpotLight(0xfff2dd, 0, 22, .7, .5, 1.4); camera.add(lamp); camera.add(lamp.target); lamp.position.set(.2, -.1, 0); lamp.target.position.set(0, 0, -5);
@@ -57,11 +57,12 @@ function loop(t) {
 }
 function step(dt) {
   S.t += dt; S.time += dt; readInput(dt);
+  planeTick(dt); heliTick(dt);
   if (S.phase === 'plane') phasePlane(dt);
   else if (S.phase === 'free' || S.phase === 'chute') phaseAir(dt);
   else if (S.phase === 'ground') phaseGround(dt);
   else if (S.phase === 'heli') phaseHeli(dt);
-  planeTick(dt); heliTick(dt);
+  updDebris(dt);
   if (S.phase === 'ground' || S.phase === 'heli') { guardsTick(dt, targets(), gctx); }
   updProjs(dt); updTracers(dt); updFx(dt); updNoise(dt); sounds(dt); hud(dt);
   input.pressed.clear();
@@ -152,12 +153,13 @@ function phaseGround(dt) {
   c.inTunnel = !!st.inTun; if (c.inTunnel && c.stance === 'stand') c.stance = 'crouch';
   const sprint = ctl.run && -ctl.vy > .5 && !st.ads && c.stance !== 'prone' && !c.inTunnel && st.reloadT <= 0;
   if (sprint && c.stance === 'crouch') c.stance = 'stand';
-  const base = c.stance === 'prone' ? .9 : c.stance === 'crouch' ? 1.9 : mag > .65 ? 4.6 : 2.3, sp = (sprint ? 6.3 : base) * (st.ads ? .6 : 1) * (st.digging ? 0 : 1) * (st.climb ? 0 : 1);
+  const base = c.stance === 'prone' ? .9 : c.stance === 'crouch' ? 1.9 : mag > .65 ? 4.6 : 2.3, sp = (sprint ? 6.3 : base) * (st.ads ? .6 : 1) * (st.digging ? .5 : 1) * (st.climb ? 0 : 1);
   prev.copy(c.pos); c.pos.addScaledVector(mv, sp * mag * dt);
+  if (ctl.fire && c.weapon === 'shovel' && st.inTun && mag < .05 && TUN.nodes.length) { const fc = TUN.nodes[TUN.nodes.length - 1], to = new V3(fc.x - c.pos.x, 0, fc.z - c.pos.z), dd = to.length(); if (dd > 1.1) c.pos.addScaledVector(to.normalize(), Math.min(dd - 1.1, 1.8 * dt)); }
   c.moving = mag > .05 && sp > 0; c.sprint = sprint; c.h = c.stance === 'stand' ? 1.8 : c.stance === 'crouch' ? 1.25 : .5;
   // подкоп
   const f = TUN.active ? (st.inTun ? tunConstrain(c.pos, prev) : tunFloor(c.pos)) : null;
-  if (f && (st.inTun || f.y < c.pos.y + .05 && (f.seg === -1))) { st.inTun = f.y < -.35; c.pos.y += (f.y - c.pos.y) * Math.min(1, dt * 12); c.vy = 0; }
+  if (f && (st.inTun || f.y < c.pos.y + .05 && (f.seg === -1))) { st.inTun = f.y < hAt(c.pos.x, c.pos.z) - .35; c.pos.y = f.y; c.vy = 0; }
   else { st.inTun = false; collide(c.pos, .34, c.h); const g = groundAt(c.pos.x, c.pos.z, c.pos.y + .5); c.vy = (c.vy || 0) - 9.81 * dt; c.pos.y += c.vy * dt; if (c.pos.y <= g) { if (c.vy < -9) hurtP(Math.round((-c.vy - 9) * 7)); c.pos.y = g; c.vy = 0; c.air = false; } }
   if (st.climb) climbTick(dt);
   pushTrail(c.pos);
@@ -224,19 +226,19 @@ function weaponTick(dt) {
   const o = camera.position.clone(), d = camera.getWorldDirection(new V3()); d.x += R2() * spr; d.y += R2() * spr; d.z += R2() * spr; d.normalize();
   const hit = traceShot(o, d, 400), mz = P.muzzle();
   tracer(mz, hit.p); look.pitch += (w === 'ak' ? .006 : .012) * (st.ads ? .6 : 1); look.yaw += R2() * .002; st.kick = 1;
-  if (hit.ch) { damageChar(hit.ch, hit.head ? 100 : W.dmg, d); st.hitT = .25; hitFx(hit.p, null, true); } else hitFx(hit.p, null, false);
+  if (hit.ch) { damageChar(hit.ch, hit.head ? 100 : W.dmg, d); st.hitT = .25; hitFx(hit.p, null, true); } else { hitFx(hit.p, hit.n, false); if (hit.n) decal(hit.p, hit.n, w === 'ak' ? .07 : .05); if (hit.c && hit.c.barrel && hit.c.alive) { hit.c.hp -= 12; if (hit.c.hp <= 0) { hit.c.alive = false; hit.c.mesh.visible = false; explode(hit.c.center, 1, 0); } } else if (hit.c && hit.c.seg) { hit.c.hp -= w === 'ak' ? 1.5 : 1; } }
   fx('flash', mz, w === 'ak' ? .5 : .2, .06);
   if (w === 'ak') { audio.play(pick('ak1', 'ak2'), { g: 1, rate: .97 + Math.random() * .06, verb: .2 }); if (Math.random() < .5) audio.play(P.pos.y > .1 || inPrison(P.pos) ? 'caseC' : 'caseG', { g: .3, at: .3, pos: P.pos.clone(), ref: 3 }); makeNoise(P.pos, W.loud, 'shot'); }
-  else { audio.play('whoosh', { g: .5, rate: 2.4 }); audio.play('metal2', { g: .35, rate: 1.6, lp: 3000 }); makeNoise(P.pos, W.loud, 'quiet'); }
+  else { audio.play(pick('pb1', 'pb2'), { g: .9, rate: .96 + Math.random() * .08 }); audio.play('metal2', { g: .12, rate: 2.2, at: .04 }); makeNoise(P.pos, W.loud, 'quiet'); }
   buildSlots();
 }
 function reload() { const w = SLOTS[st.slot].id, W = WP[w]; if (!W || st.reloadT > 0) return; const inv = INV[w]; if (inv.mag >= W.mag || inv.res <= 0) return; st.reloadT = W.reload; audio.play('lever1', { g: .7 }); audio.play('metaldrop', { g: .3, rate: 1.5, at: .6 }); audio.play('lever2', { g: .7, at: W.reload - .5 }); }
 function traceShot(o, d, maxT) {   // пуля: ближайшее из стен, земли и людей
   let best = maxT, ch = null, head = false;
-  const hc = rayCols(o, d, maxT, true); if (hc) best = hc.t;
-  for (let t = 1; t < best; t += 1.5) { const x = o.x + d.x * t, z = o.z + d.z * t; if (o.y + d.y * t < hAt(x, z) && !(st.inTun)) { best = t; break; } }
+  const hc = rayCols(o, d, maxT, true); let n = null, col = null; if (hc) { best = hc.t; n = hc.n; col = hc.c; }
+  for (let t = 1; t < best; t += 1.5) { const x = o.x + d.x * t, z = o.z + d.z * t; if (o.y + d.y * t < hAt(x, z) && !(st.inTun)) { best = t; n = new V3(0, 1, 0); col = null; break; } }
   for (const g of guards) { const r = rayChar(o, d, g.c, best); if (r && r.t < best) { best = r.t; ch = g.c; head = r.head; } }
-  return { p: o.clone().addScaledVector(d, best), ch, head, t: best };
+  return { p: o.clone().addScaledVector(d, best), ch, head, t: best, n: ch ? null : n, c: ch ? null : col };
 }
 function damageChar(c, dmg, dir) {
   if (!c.alive) return; c.hp -= dmg; const g = guards.find(q => q.c === c);
@@ -271,7 +273,10 @@ function updProjs(dt) {
     q.m.position.copy(q.p); if (q.t > 3.6) { scene.remove(q.m); st.grens.splice(i, 1); explode(q.p, .8, 0); } }
 }
 function explode(p, k, R) {
-  boom(p, k); makeNoise(p, 450, 'boom'); if (R) breach(p, R); if (inPrison(p) || p.distanceTo(new V3()) < 200) raiseAlarm(p);
+  boom(p, k); makeNoise(p, 450, 'boom'); if (inPrison(p) || p.distanceTo(new V3()) < 200) raiseAlarm(p);
+  const res = damageArea(p, Math.max(R, 2 + k * 1.6), R > 3 ? 420 : R > 2 ? 190 : 70 * k);
+  for (const t of res.towers) { const g = guards.find(q => q.tower && q.c.alive && Math.hypot(q.c.pos.x - t.x, q.c.pos.z - t.z) < 3); if (g) damageChar(g.c, 300, null); }
+  res.barrels.forEach((b, i) => setTimeout(() => explode(b.center, 1.1, 0), 120 + i * 180));
   const kill = 4 * k + 1, hurt = 9 * k;
   for (const c of [...guards.map(g => g.c), ...squad.map(s => s.c), friend.c, P]) { if (!c.alive) continue; const d = c.chest().distanceTo(p); if (d > hurt) continue; if (rayCols(p, c.chest().sub(p).normalize(), d - .3, false)) continue;
     const dmg = d < kill ? 200 : 60 * (1 - (d - kill) / (hurt - kill)); if (c === P) hurtP(dmg); else if (guards.some(g => g.c === c)) damageChar(c, dmg, null); else { c.hp -= dmg; if (c.hp <= 0) { c.alive = false; c.play('F', 'Death01', .15, true); } } }
@@ -293,8 +298,8 @@ function hurtP(d) { if (!P.alive) return; P.hp -= d; st.dmgT = 1; audio.play(pic
 
 // ---------- подкоп, С4, освобождение, посадка: кнопка действия ----------
 function digTick(dt, force) {
-  st.digging = false; const w = force ? 'shovel' : SLOTS[st.slot].id; if (w !== 'shovel' || !(ctl.fire || force) || !TUN.active || TUN.broke) return;
-  const face = TUN.nodes[TUN.nodes.length - 1]; if (!force && (!st.inTun || Math.hypot(face.x - P.pos.x, face.z - P.pos.z) > 1.9)) return;
+  st.digging = false; const w = force ? 'shovel' : SLOTS[st.slot].id; if (w !== 'shovel' || !(ctl.fire || force) || !TUN.active) return;
+  const face = TUN.nodes[TUN.nodes.length - 1]; if (!force && (!st.inTun || Math.hypot(face.x - P.pos.x, face.z - P.pos.z) > 3.2)) return;
   st.digging = true; const helpers = squad.filter(s => s.c.alive).length, speed = .7 + helpers * .17;
   const r = tunDig(dt, look.yaw, look.pitch, speed); P.play('F', 'Farm_Harvest', .3);
   if (r === 'broke') { const cl = inCell(face); if (cl) msg(cl === friendCell() ? 'Вы в камере друга!' : 'Пролом в чужой камере', cl === friendCell() ? 'Освободите его — кнопка действия' : 'Камера друга дальше: ' + Math.round(face.distanceTo(friendCell().center)) + ' м'); else msg('Выход на поверхность', inPrison(face) ? 'Вы внутри тюрьмы' : ''); }
@@ -359,9 +364,10 @@ function toggleBuild() { if (S.phase !== 'ground' || st.inTun) return; st.build 
 function buildTick() { if (!st.build) { hideGhost(); return; } const f = new V3(-Math.sin(look.yaw), 0, -Math.cos(look.yaw)), p = P.pos.clone().addScaledVector(f, st.build === 'ladder' ? 1.2 : 2.4); p.x = Math.round(p.x * 4) / 4; p.z = Math.round(p.z * 4) / 4; p.y = groundAt(p.x, p.z, P.pos.y + .5);
   const kind = BUILD.kinds.find(k => k.id === st.build), have = INV[kind.res] >= kind.cost, ok = have && canPlace(st.build, p, look.yaw + st.buildYaw); buildGhost(st.build, p, look.yaw + st.buildYaw + (st.build === 'ladder' ? 0 : 0), ok); st.buildPos = p; st.buildOk = ok;
   if (ctl.fire && ok && st.fireT <= 0) { place(st.build, p, look.yaw + st.buildYaw); INV[kind.res] -= kind.cost; st.fireT = .6; ctl.fire = st.fireBtn = input.fire = false; buildBar(); } }
-function buildBar() { const bb = $('#buildBar'); bb.hidden = !st.build; if (!st.build) { $('#tFire').textContent = 'ОГОНЬ'; return; } $('#tFire').textContent = 'ПОСТАВИТЬ';
+function buildBar() { const bb = $('#buildBar'), on = !!st.build; bb.hidden = !on; for (const id of ['#bGren', '#bReload', '#bAds', '#bFireL', '#slots', '#ammo', '#bAct', '#bProne']) $(id).classList.toggle('bhide', on); $('#bRot').hidden = $('#bBX').hidden = !on; $('#bBuild').classList.toggle('hot', on);
+  if (!on) { $('#tFire').textContent = 'ОГОНЬ'; return; } $('#tFire').textContent = 'ПОСТАВИТЬ';
   bb.replaceChildren(...BUILD.kinds.map(k => { const b = document.createElement('button'); b.className = st.build === k.id ? 'sel' : ''; b.textContent = `${k.name} · ${Math.floor(INV[k.res] / k.cost)}`; b.addEventListener('pointerdown', e => { e.stopPropagation(); st.build = k.id; buildBar(); }); return b; }),
-    Object.assign(document.createElement('button'), { textContent: '⟳ Повернуть', onpointerdown: e => { e.stopPropagation(); st.buildYaw += Math.PI / 4; } }), Object.assign(document.createElement('button'), { textContent: '✕', onpointerdown: e => { e.stopPropagation(); toggleBuild(); } })); }
+  ); }
 
 // ---------- звуки ----------
 function sounds(dt) {
@@ -466,6 +472,6 @@ function bindUI() {
   bindBtn($('#bJump'), { tap: () => jumpBtn(), down: () => st.upBtn = true, up: () => st.upBtn = false });
   bindBtn($('#bCrouch'), { tap: () => crouchBtn(), down: () => st.downBtn = true, up: () => st.downBtn = false });
   bindBtn($('#bProne'), { tap: proneBtn }); bindBtn($('#bReload'), { tap: reload }); bindBtn($('#bGren'), { tap: throwGren }); bindBtn($('#bAct'), { tap: doAct });
-  bindBtn($('#bBuild'), { tap: toggleBuild }); bindBtn($('#bBag'), { tap: openBag }); bindBtn($('#bPause'), { tap: pause });
+  bindBtn($('#bBuild'), { tap: toggleBuild }); bindBtn($('#bRot'), { tap: () => { st.buildYaw += Math.PI / 4; audio.play('sw', { g: .4 }); } }); bindBtn($('#bBX'), { tap: () => { if (st.build) toggleBuild(); } }); bindBtn($('#bBag'), { tap: openBag }); bindBtn($('#bPause'), { tap: pause });
   mapHit();
 }

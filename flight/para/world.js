@@ -47,13 +47,14 @@ export function groundAt(x, z, y = 99) { let g = hAt(x, z); for (const c of cols
 // луч: ближайшее пересечение с боксами (seeThru — пропускать решётки для видимости и пуль)
 const _inv = new V3();
 export function rayCols(o, d, maxT, seeThru = true) {
-  let best = maxT, hit = null; const steps = Math.ceil(maxT / GS) + 1, seen = new Set();
+  let best = maxT, hit = null, hitAx = 'y'; const steps = Math.ceil(maxT / GS) + 1, seen = new Set();
   for (let s = 0; s <= steps; s++) { const t = Math.min(maxT, s * GS), x = o.x + d.x * t, z = o.z + d.z * t;
     for (const c of colsNear(x, z, GS * .75)) { if (seen.has(c)) continue; seen.add(c); if (seeThru && c.bars) continue;
-      let t0 = 0, t1 = best; for (const ax of ['x', 'y', 'z']) { const inv = 1 / (d[ax] || 1e-9); let a = (c.min[ax] - o[ax]) * inv, b = (c.max[ax] - o[ax]) * inv; if (a > b) [a, b] = [b, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 > t1) break; }
-      if (t0 <= t1 && t0 < best) { best = t0; hit = c; } }
+      let t0 = 0, t1 = best, ax0 = 'y'; for (const ax of ['x', 'y', 'z']) { const inv = 1 / (d[ax] || 1e-9); let a = (c.min[ax] - o[ax]) * inv, b = (c.max[ax] - o[ax]) * inv; if (a > b) [a, b] = [b, a]; if (a > t0) { t0 = a; ax0 = ax; } t1 = Math.min(t1, b); if (t0 > t1) break; }
+      if (t0 <= t1 && t0 < best) { best = t0; hit = c; hitAx = ax0; } }
     if (hit && best < t) break; }
-  return hit ? { t: best, c: hit } : null;
+  if (!hit) return null; const n = new V3(); n[hitAx] = -Math.sign(d[hitAx]) || 1;
+  return { t: best, c: hit, n };
 }
 
 // ---------- местность ----------
@@ -102,13 +103,18 @@ export const segs = [];   // разрушаемые сегменты стен (�
 export const cells = [];
 let M = null;
 const box = (w, h, d, x, y, z, mat, cast = true) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); o.position.set(x, y, z); o.castShadow = cast; o.receiveShadow = true; scene.add(o); return o; };
+function segWall(x0, x1, y0, y1, z0, z1, mat, o) { const c = solid(x0, x1, y0, y1, z0, z1, mat, { seg: true, ...o }); c.center = new V3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); segs.push(c); return c; }
+function run(x0, x1, y0, y1, z0, z1, mat, o) {   // длинная стена кусками по 4 м — рушится по месту
+  const lx = x1 - x0, lz = z1 - z0, n = Math.max(1, Math.round(Math.max(lx, lz) / 4));
+  for (let i = 0; i < n; i++) lx >= lz ? segWall(x0 + lx * i / n, x0 + lx * (i + 1) / n, y0, y1, z0, z1, mat, o) : segWall(x0, x1, y0, y1, z0 + lz * i / n, z0 + lz * (i + 1) / n, mat, o);
+}
 function solid(x0, x1, y0, y1, z0, z1, mat, o = {}) { const m = box(x1 - x0, y1 - y0, z1 - z0, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, mat, o.cast ?? true); const c = addCol(new V3(x0, y0, z0), new V3(x1, y1, z1), { mesh: m, ...o }); m.userData.col = c; return c; }
 function chainTex() { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.strokeStyle = 'rgba(190,195,200,1)'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, 32); x.lineTo(32, 0); x.lineTo(64, 32); x.lineTo(32, 64); x.closePath(); x.stroke(); x.beginPath(); x.moveTo(0, 0); x.lineTo(2, 2); x.stroke(); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; }
 function wallLine(x0, z0, x1, z1, gap = null) {   // ограда из сегментов по 4 м с колючей проволокой
   const L = Math.hypot(x1 - x0, z1 - z0), n = Math.round(L / PR.seg), dx = (x1 - x0) / n, dz = (z1 - z0) / n, horiz = Math.abs(dz) < 1e-6, T = PR.wallT / 2;
   for (let i = 0; i < n; i++) { const ax = x0 + dx * i, az = z0 + dz * i, bx = ax + dx, bz = az + dz, mx = (ax + bx) / 2, mz = (az + bz) / 2;
     if (gap && Math.abs((horiz ? mx : mz) - gap) < 4.1) continue;
-    const c = horiz ? solid(Math.min(ax, bx), Math.max(ax, bx), 0, PR.wallH, mz - T, mz + T, M.wall, { seg: true, hp: 1 }) : solid(mx - T, mx + T, 0, PR.wallH, Math.min(az, bz), Math.max(az, bz), M.wall, { seg: true, hp: 1 });
+    const c = horiz ? solid(Math.min(ax, bx), Math.max(ax, bx), 0, PR.wallH, mz - T, mz + T, M.wall, { seg: true, hp: 220 }) : solid(mx - T, mx + T, 0, PR.wallH, Math.min(az, bz), Math.max(az, bz), M.wall, { seg: true, hp: 220 });
     c.center = new V3(mx, PR.wallH / 2, mz); c.horiz = horiz; segs.push(c);
     const cap = box(horiz ? PR.seg + .02 : .8, .18, horiz ? .8 : PR.seg + .02, mx, PR.wallH + .09, mz, M.conc); c.extra = [cap];
     for (let k = 0; k < 2; k++) { const post = box(.06, .9, .06, mx + (horiz ? (k - .5) * PR.seg : 0), PR.wallH + .6, mz + (horiz ? 0 : (k - .5) * PR.seg), M.steel, false); c.extra.push(post); }
@@ -116,6 +122,7 @@ function wallLine(x0, z0, x1, z1, gap = null) {   // ограда из сегм�
   }
 }
 function tower(x, z) {
+  const k0 = scene.children.length;
   for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const leg = box(.25, 7, .25, x + a * 1.6, 3.5, z + b * 1.6, M.steel); }
   addCol(new V3(x - 1.9, 0, z - 1.9), new V3(x + 1.9, 2, z + 1.9), { tower: true, low: true });
   box(4.4, .25, 4.4, x, 7.1, z, M.conc); for (const [w, d, ox, oz] of [[4.4, .1, 0, 2.15], [4.4, .1, 0, -2.15], [.1, 4.4, 2.15, 0], [.1, 4.4, -2.15, 0]]) box(w, 1.1, d, x + ox, 7.75, z + oz, M.wall);
@@ -123,14 +130,16 @@ function tower(x, z) {
   const lamp = box(.5, .4, .7, x + (x > 0 ? -2.2 : 2.2), 8.6, z + (z > 0 ? -2.2 : 2.2), M.steel); const lens = new THREE.Mesh(new THREE.CircleGeometry(.2, 16), new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0xfff2cc, emissiveIntensity: 2 })); lens.position.set(0, 0, .36); lamp.add(lens); lamp.lookAt(0, 0, 0);
   // лестница на вышку
   for (let k = 0; k < 14; k++) box(.9, .05, .05, x + (x > 0 ? -1.9 : 1.9), .4 + k * .5, z, M.steel, false);
+  const tg = new THREE.Group(); tg.position.set(x, 0, z); for (const o of scene.children.slice(k0)) { o.position.x -= x; o.position.z -= z; tg.add(o); } scene.add(tg);
+  towers.push({ g: tg, x, z, hp: 200, dead: false, fall: 0, dir: new V3(R2(), 0, R2()).normalize(), col: cols[cols.length - 1] });
   return new V3(x, 7.2, z);
 }
 function cellBlock(B, bi) {
   const { x0, x1, z0, z1 } = B, H = 4.4, T = .4, cz0 = z0 + CELL.depth + T, cz1 = z1 - CELL.depth - T;   // коридор между рядами камер
   // наружные стены с высокими зарешеченными окнами; торцевые двери в коридор
-  solid(x0, x1, 0, H, z0, z0 + T, M.wallB, { blk: bi }); solid(x0, x1, 0, H, z1 - T, z1, M.wallB, { blk: bi });
-  for (const x of [x0, x1 - T]) { solid(x, x + T, 0, H, z0, cz0, M.wallB, { blk: bi }); solid(x, x + T, 0, H, cz1, z1, M.wallB, { blk: bi }); solid(x, x + T, 2.4, H, cz0, cz1, M.wallB, { blk: bi });
-    const d = solid(x, x + T, 0, 2.4, cz0, cz1, M.door, { blk: bi, door: true, seg: true, hp: 1 }); d.center = new V3(x + T / 2, 1.2, (cz0 + cz1) / 2); segs.push(d); }
+  run(x0, x1, 0, H, z0, z0 + T, M.wallB, { blk: bi, hp: 150 }); run(x0, x1, 0, H, z1 - T, z1, M.wallB, { blk: bi, hp: 150 });
+  for (const x of [x0, x1 - T]) { run(x, x + T, 0, H, z0, cz0, M.wallB, { blk: bi, hp: 150 }); run(x, x + T, 0, H, cz1, z1, M.wallB, { blk: bi, hp: 150 }); solid(x, x + T, 2.4, H, cz0, cz1, M.wallB, { blk: bi });
+    const d = solid(x, x + T, 0, 2.4, cz0, cz1, M.door, { blk: bi, door: true, seg: true, hp: 100 }); d.center = new V3(x + T / 2, 1.2, (cz0 + cz1) / 2); segs.push(d); }
   box(x1 - x0 + .4, .35, z1 - z0 + .4, (x0 + x1) / 2, H + .17, (z0 + z1) / 2, M.roofB);
   addCol(new V3(x0, H, z0), new V3(x1, H + .4, z1), { roof: true });
   const fl = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), M.floor); fl.position.set((x0 + x1) / 2, .04, (z0 + z1) / 2); fl.receiveShadow = true; scene.add(fl);
@@ -138,11 +147,11 @@ function cellBlock(B, bi) {
   // камеры
   for (const side of ['n', 's']) for (let i = 0; i < CELL.n; i++) {
     const cx0 = x0 + 1 + i * CELL.w, cx1 = cx0 + CELL.w, za = side === 'n' ? z0 + T : cz1, zb = side === 'n' ? cz0 : z1 - T, zf = side === 'n' ? cz0 : cz1;
-    solid(cx0 - .12, cx0 + .12, 0, H, za, zb, M.wallC, { blk: bi }); if (i === CELL.n - 1) solid(cx1 - .12, cx1 + .12, 0, H, za, zb, M.wallC, { blk: bi });
-    const doorX = cx0 + CELL.w / 2; solid(cx0 + .12, doorX - .7, 0, H, zf - .12, zf + .12, M.wallC, { blk: bi }); solid(doorX + .7, cx1 - .12, 0, H, zf - .12, zf + .12, M.wallC, { blk: bi }); solid(doorX - .7, doorX + .7, 2.4, H, zf - .12, zf + .12, M.wallC, { blk: bi });
+    segWall(cx0 - .12, cx0 + .12, 0, H, za, zb, M.wallC, { blk: bi, hp: 120 }); if (i === CELL.n - 1) segWall(cx1 - .12, cx1 + .12, 0, H, za, zb, M.wallC, { blk: bi, hp: 120 });
+    const doorX = cx0 + CELL.w / 2; segWall(cx0 + .12, doorX - .7, 0, H, zf - .12, zf + .12, M.wallC, { blk: bi, hp: 120 }); segWall(doorX + .7, cx1 - .12, 0, H, zf - .12, zf + .12, M.wallC, { blk: bi, hp: 120 }); solid(doorX - .7, doorX + .7, 2.4, H, zf - .12, zf + .12, M.wallC, { blk: bi });
     // решётчатая дверь
     const bars = new THREE.Group(); for (let k = 0; k < 9; k++) { const b = new THREE.Mesh(M.barG, M.steel); b.position.set(-.6 + k * .15, 1.2, 0); bars.add(b); } for (const y of [.1, 1.2, 2.3]) { const b = new THREE.Mesh(new THREE.BoxGeometry(1.4, .06, .06), M.steel); b.position.set(0, y, 0); bars.add(b); }
-    bars.position.set(doorX, 0, zf); scene.add(bars); const bc = addCol(new V3(doorX - .7, 0, zf - .08), new V3(doorX + .7, 2.4, zf + .08), { bars: true, mesh: bars, seg: true, hp: 1, cellDoor: true }); bc.center = new V3(doorX, 1.2, zf); segs.push(bc);
+    bars.position.set(doorX, 0, zf); scene.add(bars); const bc = addCol(new V3(doorX - .7, 0, zf - .08), new V3(doorX + .7, 2.4, zf + .08), { bars: true, mesh: bars, seg: true, hp: 90, cellDoor: true }); bc.center = new V3(doorX, 1.2, zf); segs.push(bc);
     // нары, унитаз
     const bx = (cx0 + cx1) / 2 + .9, bz = side === 'n' ? za + 1.3 : zb - 1.3; box(.9, .45, 2, bx + .4, .45, (za + zb) / 2, M.bunk); box(.8, .12, 1.9, bx + .4, .74, (za + zb) / 2, M.mattress);
     box(.45, .45, .55, cx0 + .6, .23, side === 'n' ? za + .5 : zb - .5, M.steelL);
@@ -154,7 +163,7 @@ function building(x0, x1, z0, z1, h, mat, roofMat, o = {}) {
   const winG = new THREE.BoxGeometry(1.4, 1.2, .08), wm = new THREE.MeshStandardMaterial({ color: 0x1d242c, roughness: .2, metalness: .5 });
   for (let f = 0; f < Math.floor(h / 3.3); f++) for (let x = x0 + 2; x < x1 - 1.5; x += 3.2) for (const z of [z0 - .04, z1 + .04]) { const w = new THREE.Mesh(winG, wm); w.position.set(x, 1.7 + f * 3.3, z); scene.add(w); }
 }
-export const guardPosts = [];
+export const guardPosts = [], towers = [], barrels = [];
 function buildPrison() {
   const c = new THREE.Color();
   M = { wall: triMat('concrete_wall_006', .22, { color: 0xc8c4ba }), wallB: triMat('concrete_wall_006', .3, { color: 0xb6b2a8 }), wallC: triMat('concrete_wall_006', .35, { color: 0xd8d4cb, ns: .6 }),
@@ -169,7 +178,7 @@ function buildPrison() {
   const yard = new THREE.Mesh(new THREE.PlaneGeometry(PR.x1 - PR.x0, PR.z1 - PR.z0, 1, 1).rotateX(-Math.PI / 2), holeMat(pbr('asphalt_02', 1, { rough: .95, color: 0xb0aca4 }))); yard.material.map.repeat.set(14, 10); yard.material.normalMap.repeat.set(14, 10); yard.position.y = .03; yard.receiveShadow = true; scene.add(yard);
   // внешняя стена с воротами на юге
   wallLine(PR.x0, PR.z0, PR.x1, PR.z0); wallLine(PR.x1, PR.z1, PR.x0, PR.z1, 0); wallLine(PR.x0, PR.z1, PR.x0, PR.z0); wallLine(PR.x1, PR.z0, PR.x1, PR.z1);
-  { const g = solid(-4, 4, 0, 4.6, PR.z1 - .25, PR.z1 + .25, M.door, { seg: true, hp: 1, gate: true }); g.center = new V3(0, 2.3, PR.z1); segs.push(g); box(.8, 6, .8, -4.4, 3, PR.z1, M.conc); box(.8, 6, .8, 4.4, 3, PR.z1, M.conc); box(9.6, .7, .8, 0, 6.2, PR.z1, M.conc); }
+  { const g = solid(-4, 4, 0, 4.6, PR.z1 - .25, PR.z1 + .25, M.door, { seg: true, hp: 260, gate: true }); g.center = new V3(0, 2.3, PR.z1); segs.push(g); box(.8, 6, .8, -4.4, 3, PR.z1, M.conc); box(.8, 6, .8, 4.4, 3, PR.z1, M.conc); box(9.6, .7, .8, 0, 6.2, PR.z1, M.conc); }
   for (const [x, z] of [[PR.x0 + 6, PR.z0 + 6], [PR.x1 - 6, PR.z0 + 6], [PR.x0 + 6, PR.z1 - 6], [PR.x1 - 6, PR.z1 - 6]]) guardPosts.push(tower(x, z));
   BLK.forEach(cellBlock);
   building(-25, 25, 22, 40, 7, M.admin, M.roofB); building(52, 82, 26, 52, 4.5, M.admin, M.roof, { barracks: true });
@@ -185,6 +194,9 @@ function buildPrison() {
   for (const [x, z] of [[-30, 0], [30, 0], [0, -12], [0, 50], [-60, 50], [60, -55], [-75, -10], [75, 10]]) { box(.2, 9, .2, x, 4.5, z, M.steel); const h = box(1.2, .25, .5, x, 9, z, M.steel); const g = new THREE.Mesh(new THREE.PlaneGeometry(1, .4), M.lamp); g.rotation.x = Math.PI / 2; g.position.set(x, 8.86, z); scene.add(g); addCol(new V3(x - .15, 0, z - .15), new V3(x + .15, 9, z + .15)); }
   // машина охраны у КПП (ящики-заглушки — мешки и бочки)
   for (let i = 0; i < 8; i++) solid(-70 + i * 1.6, -68.6 + i * 1.6, 0, .9, 30, 31, triMat('wood_planks', .6), { low: true });
+  { const red = new THREE.MeshStandardMaterial({ color: 0x8a1f16, roughness: .55, metalness: .5 }), band = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: .5, metalness: .6 });
+    for (const [x, z] of [[48, 30], [49.2, 30.6], [48.4, 31.7], [-28, 46], [-27, 46.8], [70, -10], [-82, 30], [30, 58]]) { const g = new THREE.Group(); const b = new THREE.Mesh(new THREE.CylinderGeometry(.3, .3, .9, 18), red); b.position.y = .45; g.add(b); for (const y of [.2, .7]) { const r = new THREE.Mesh(new THREE.TorusGeometry(.305, .015, 6, 24).rotateX(Math.PI / 2), band); r.position.y = y; g.add(r); }
+      g.position.set(x, 0, z); g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(g); const c = addCol(new V3(x - .3, 0, z - .3), new V3(x + .3, .9, z + .3), { barrel: true, mesh: g, hp: 30, low: true }); c.center = new V3(x, .5, z); barrels.push(c); } }
   // дорога от ворот на юг
   const road = new THREE.Mesh(new THREE.PlaneGeometry(9, 760).rotateX(-Math.PI / 2), pbr('asphalt_02', 1, { rough: .95, color: 0x9a968e })); road.material.map.repeat.set(1.5, 120); road.material.normalMap.repeat.set(1.5, 120); road.position.set(0, .05, PR.z1 + 380); road.receiveShadow = true; scene.add(road);
   // грунтовка к поляне с вертолётом
@@ -201,17 +213,17 @@ export const TUN = { nodes: [], pits: [], meshes: [], face: null, dir: new V3(),
 let tunM = null, woodM = null;
 const TW = 1.35, TH = 1.7, PIT_R = 1.1, PIT_D = 2.1;
 export function tunFloor(p) {   // высота пола и смещение от оси, если точка в подкопе (null — нет)
-  let best = null;
-  for (const pit of TUN.pits) { const r = Math.hypot(p.x - pit.x, p.z - pit.z); if (r < PIT_R) { const y = -PIT_D * clamp(1 - (r - .25) / (PIT_R - .25), 0, 1) + (pit.up ? 0 : 0); if (!best || y < best.y) best = { y, off: 0, seg: -1, pit }; } }
-  if (best) return best;   // в яме — её наклонное дно, по нему вылезаем
+  let pitB = null, segB = null;
+  for (const pit of TUN.pits) { const r = Math.hypot(p.x - pit.x, p.z - pit.z); if (r < PIT_R) { const y = hAt(pit.x, pit.z) - PIT_D * clamp(1 - (r - .25) / (PIT_R - .25), 0, 1); if (!pitB || y < pitB.y) pitB = { y, off: 0, seg: -1, pit }; } }
   const N = TUN.nodes; for (let i = 0; i < N.length - 1; i++) { const a = N[i], b = N[i + 1], ab = new V3().subVectors(b, a), L2 = ab.x * ab.x + ab.z * ab.z; if (L2 < 1e-6) continue;
     const t = clamp(((p.x - a.x) * ab.x + (p.z - a.z) * ab.z) / L2, 0, 1), cx = a.x + ab.x * t, cz = a.z + ab.z * t, off = Math.hypot(p.x - cx, p.z - cz);
-    if (off < TW / 2 + .15) { const y = a.y + ab.y * t; if (Math.abs(y - p.y) < 1.4 && (!best || off < best.off || best.seg === -1)) best = { y, off, seg: i, t, cx, cz }; } }
-  return best;
+    if (off < TW / 2 + .15) { const y = a.y + ab.y * t; if (Math.abs(y - p.y) < 1.4 && (!segB || off < segB.off)) segB = { y, off, seg: i, t, cx, cz }; } }
+  if (pitB && segB && Math.abs(segB.y - p.y) < .8) return segB;   // в яме на уровне хода — пол хода
+  return pitB || segB;
 }
 export function tunConstrain(p, prev) {   // внутри подкопа: держать между стенками, не дальше забоя
   const f = tunFloor(p); if (!f) { const q = tunFloor(prev); if (q) { p.x = prev.x; p.z = prev.z; return q; } return null; }
-  if (f.seg >= 0 && f.off > TW / 2 - .3) { const k = (TW / 2 - .3) / f.off; p.x = f.cx + (p.x - f.cx) * k; p.z = f.cz + (p.z - f.cz) * k; }
+  if (f.seg >= 0 && f.off > TW / 2 - .3 && !TUN.pits.some(q => Math.hypot(p.x - q.x, p.z - q.z) < PIT_R - .2)) { const k = (TW / 2 - .3) / f.off; p.x = f.cx + (p.x - f.cx) * k; p.z = f.cz + (p.z - f.cz) * k; }
   return f;
 }
 function segMesh(a, b) {
@@ -237,12 +249,12 @@ export function tunStart(p, yaw) {   // начать подкоп: яма у н�
 let tunAcc = 0, lastSeg = null, scoopT = 0;
 // копать в направлении взгляда (pitch — вверх/вниз), speed — м/с
 export function tunDig(dt, yaw, pitch, speed, who) {
-  if (!TUN.active || TUN.broke) return null;
+  if (!TUN.active) return null;
   const N = TUN.nodes, face = N[N.length - 1], base = N[N.length - 2];
   const want = new V3(-Math.sin(yaw), 0, -Math.cos(yaw));
   if (TUN.dir.dot(want) < .2) want.copy(TUN.dir);   // поворачивать не круче ~80°
   TUN.dir.lerp(want, Math.min(1, dt * 1.5)).setY(0).normalize(); want.copy(TUN.dir);
-  const dy = clamp(pitch, -.45, .55); const step = speed * dt; face.addScaledVector(want, step * Math.cos(dy)); face.y += step * Math.sin(dy); if (pitch <= .15) face.y = Math.min(face.y, hAt(face.x, face.z) - TH - .15); face.y = Math.max(face.y, hAt(face.x, face.z) - 6);
+  const dy = clamp(pitch, -.45, .55); const step = speed * dt; face.addScaledVector(want, step * Math.cos(dy)); face.y += step * Math.sin(dy); if (pitch <= .3) face.y = Math.min(face.y, hAt(face.x, face.z) - TH - .15); face.y = Math.max(face.y, hAt(face.x, face.z) - 6);
   TUN.len += step; tunAcc += step; scoopT -= dt;
   if (scoopT <= 0) { scoopT = .75; audio.play(pick('land1', 'land2'), { g: .55, rate: .8 + Math.random() * .3, pos: face, ref: 5 }); audio.play(pick('walk1', 'walk2', 'walk3'), { g: .35, rate: .7, at: .25, pos: face, ref: 5 }); fx('dust', face.clone().add(new V3(0, .5, 0)), .6, 1.1, new V3(R2(), .3, R2()), 0x6a5540); }
   if (lastSeg) { scene.remove(lastSeg); lastSeg = null; }
@@ -250,7 +262,7 @@ export function tunDig(dt, yaw, pitch, speed, who) {
   else lastSeg = segMesh(base, face);
   // выход на поверхность: потолок забоя выше земли (или пола камеры)
   const top = face.y + TH, g = hAt(face.x, face.z);
-  if (top > g + .02 && pitch > .15) { TUN.broke = face.clone(); addHole(face.x, face.z, .75); TUN.pits.push({ x: face.x, z: face.z, up: true, mesh: pitMesh(face.x, face.z, true) }); audio.play('wooddrop', { g: 1, rate: .7, pos: face }); for (let i = 0; i < 8; i++) fx('dust', new V3(face.x, g + .3, face.z), 1, 1.6, new V3(R2() * 2, 1.5, R2() * 2), 0x8a7a64); return 'broke'; }
+  if (top > g + .02 && pitch > .3 && (!TUN.broke || TUN.broke.distanceTo(face) > 3)) { TUN.broke = face.clone(); addHole(face.x, face.z, .75); TUN.pits.push({ x: face.x, z: face.z, up: true, mesh: pitMesh(face.x, face.z, true) }); audio.play('wooddrop', { g: 1, rate: .7, pos: face }); for (let i = 0; i < 8; i++) fx('dust', new V3(face.x, g + .3, face.z), 1, 1.6, new V3(R2() * 2, 1.5, R2() * 2), 0x8a7a64); return 'broke'; }
   return 'dig';
 }
 
@@ -283,15 +295,52 @@ export function place(kind, pos, yaw) {
 }
 
 // ---------- разрушение: С4, РПГ, гранаты ----------
-export function breach(p, R) {
-  let n = 0;
-  for (const c of [...colsNear(p.x, p.z, R + 3)]) { if (!c.alive || !(c.seg || c.built)) continue; const cx = clamp(p.x, c.min.x, c.max.x), cy = clamp(p.y, c.min.y, c.max.y), cz = clamp(p.z, c.min.z, c.max.z); if (Math.hypot(p.x - cx, p.y - cy, p.z - cz) > R) continue;
-    c.alive = false; n++; if (c.mesh) { c.mesh.visible = false; } for (const e of c.extra || []) e.visible = false;
-    const ctr = new V3().addVectors(c.min, c.max).multiplyScalar(.5);
-    if (!c.bars && !c.built) { const rub = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), M.conc); rub.scale.set((c.max.x - c.min.x) * .5 + .6, .5, (c.max.z - c.min.z) * .5 + .6); rub.position.set(ctr.x, .25, ctr.z); rub.castShadow = true; scene.add(rub); for (let i = 0; i < 5; i++) { const ch = new THREE.Mesh(new THREE.BoxGeometry(.3 + Math.random() * .6, .25 + Math.random() * .4, .3 + Math.random() * .5), M.conc); ch.position.set(ctr.x + R2() * 2.2, .2, ctr.z + R2() * 2.2); ch.rotation.set(R2(), R2(), R2()); scene.add(ch); } }
-    for (let i = 0; i < 6; i++) fx('dust', ctr.clone().add(new V3(R2(), Math.random() * 2, R2())), 3, 4, new V3(R2() * 3, 1, R2() * 3), 0xa69e90); }
-  return n;
+// ---------- разрушения ----------
+const decG = new THREE.CircleGeometry(1, 12), holeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(10,8,6,1)'); g.addColorStop(.35, 'rgba(30,26,22,.9)'); g.addColorStop(.6, 'rgba(70,64,56,.5)'); g.addColorStop(1, 'rgba(90,84,76,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); for (let i = 0; i < 6; i++) { x.strokeStyle = 'rgba(20,18,16,.6)'; x.lineWidth = 1.2; x.beginPath(); x.moveTo(32, 32); let a = Math.random() * 6.3, px = 32, py = 32; for (let k = 0; k < 5; k++) { a += (Math.random() - .5) * .8; px += Math.cos(a) * 5; py += Math.sin(a) * 5; x.lineTo(px, py); } x.stroke(); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+const decals = { hole: new THREE.InstancedMesh(decG, new THREE.MeshStandardMaterial({ map: holeTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: 1 }), 700), scorch: new THREE.InstancedMesh(decG, new THREE.MeshStandardMaterial({ map: holeTex, transparent: true, opacity: .85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: 1, color: 0x9a9088 }), 160), i: { hole: 0, scorch: 0 } };
+for (const k of ['hole', 'scorch']) { decals[k].count = 0; decals[k].frustumCulled = false; decals[k].renderOrder = 3; }
+const _dq = new THREE.Quaternion(), _dm = new THREE.Matrix4(), _z = new V3(0, 0, 1);
+export function decal(p, n, size, kind = 'hole') {
+  const im = decals[kind]; if (!im.parent) scene.add(im); const i = decals.i[kind]++ % im.instanceMatrix.count; im.count = Math.min(im.instanceMatrix.count, im.count + 1);
+  _dq.setFromUnitVectors(_z, n).multiply(new THREE.Quaternion().setFromAxisAngle(_z, Math.random() * 6.3)); _dm.compose(p.clone().addScaledVector(n, .015), _dq, new V3(size, size, size)); im.setMatrixAt(i, _dm); im.instanceMatrix.needsUpdate = true;
 }
+// обломки: куски стены с простой физикой
+const chunks = [], chunkG = new THREE.DodecahedronGeometry(.5, 0), slabG = new THREE.BoxGeometry(1, 1, 1);
+export function spawnChunks(c, from, n, mat) {
+  const sz = new V3().subVectors(c.max, c.min);
+  for (let i = 0; i < n; i++) { const m = new THREE.Mesh(Math.random() < .55 ? slabG : chunkG, mat); const s = .18 + Math.random() * .45; m.scale.set(s * (.8 + Math.random()), s * (.5 + Math.random() * .6), s * (.8 + Math.random()));
+    m.position.set(c.min.x + Math.random() * sz.x, c.min.y + Math.random() * sz.y, c.min.z + Math.random() * sz.z); m.rotation.set(R2() * 3, R2() * 3, R2() * 3); m.castShadow = true; m.receiveShadow = true; scene.add(m);
+    const v = m.position.clone().sub(from); v.y = Math.max(v.y, 0); v.normalize().multiplyScalar(4 + Math.random() * 9).add(new V3(R2() * 2, 2 + Math.random() * 4, R2() * 2));
+    chunks.push({ m, v, w: new V3(R2() * 8, R2() * 8, R2() * 8), rest: false }); }
+  while (chunks.length > 420) { const o = chunks.shift(); scene.remove(o.m); }
+}
+export function updDebris(dt) {
+  for (const k of chunks) { if (k.rest) continue; k.v.y -= 9.81 * dt; k.m.position.addScaledVector(k.v, dt); k.m.rotation.x += k.w.x * dt; k.m.rotation.y += k.w.y * dt; k.m.rotation.z += k.w.z * dt;
+    const g = hAt(k.m.position.x, k.m.position.z) + k.m.scale.y * .35; if (k.m.position.y < g) { k.m.position.y = g; if (Math.abs(k.v.y) > 1.5) { k.v.y = -k.v.y * .3; k.v.x *= .6; k.v.z *= .6; k.w.multiplyScalar(.5); if (Math.random() < .25) audio.play(pick('metal1', 'wooddrop'), { g: .15, rate: .6 + Math.random() * .3, pos: k.m.position, ref: 5 }); } else { k.rest = true; } } }
+  for (const t of towers) if (t.dead && t.fall < 1) { t.fall = Math.min(1, t.fall + dt * (.4 + t.fall * 1.6)); const a = t.fall * t.fall * 1.45; t.g.rotation.set(t.dir.z * a, 0, -t.dir.x * a); if (t.fall >= 1) { audio.play('rumble', { g: 1, rate: .9, pos: new V3(t.x, 0, t.z), ref: 30 }); for (let i = 0; i < 10; i++) fx('dust', new V3(t.x + t.dir.x * 6, .5, t.z + t.dir.z * 6), 4, 4, new V3(R2() * 4, 1, R2() * 4), 0xa69e90); } }
+}
+function destroySeg(c, from) {
+  c.alive = false; if (c.mesh) c.mesh.visible = false; for (const e of c.extra || []) e.visible = false;
+  const ctr = new V3().addVectors(c.min, c.max).multiplyScalar(.5), vol = (c.max.x - c.min.x) * (c.max.y - c.min.y) * (c.max.z - c.min.z);
+  const mat = c.built ? triMat('wood_planks', .8) : c.bars ? M.steel : c.door || c.gate ? M.door : c.mesh?.material || M.conc;
+  spawnChunks(c, from, clamp(Math.round(vol * (c.bars ? .5 : 2.2)), 5, 26), mat);
+  if (!c.bars && !c.built && !c.barrel) { const rub = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 1), M.conc); rub.scale.set((c.max.x - c.min.x) * .55 + .5, .35, (c.max.z - c.min.z) * .55 + .5); rub.position.set(ctr.x, .1, ctr.z); rub.castShadow = true; rub.receiveShadow = true; scene.add(rub); }
+  for (let i = 0; i < 8; i++) fx('dust', ctr.clone().add(new V3(R2(), Math.random() * 2, R2())), 3.2, 4.5, new V3(R2() * 3, 1, R2() * 3), 0xa69e90);
+  audio.play(c.bars ? 'metaldrop' : 'rumble', { g: .9, rate: c.bars ? .6 : 1.2, pos: ctr, ref: 15 });
+}
+// урон по площади: power — сила, R — радиус; стены трескаются и рушатся, вышки падают, бочки взрываются
+export function damageArea(p, R, power) {
+  const out = { towers: [], barrels: [] };
+  for (const c of [...colsNear(p.x, p.z, R + 3)]) { if (!c.alive || !(c.seg || c.built || c.barrel)) continue;
+    const cp = new V3(clamp(p.x, c.min.x, c.max.x), clamp(p.y, c.min.y, c.max.y), clamp(p.z, c.min.z, c.max.z)), d = p.distanceTo(cp); if (d > R) continue;
+    const dmg = power * (1 - d / R) * (c.built ? 2 : 1); c.hp = (c.hp ?? 100) - dmg;
+    if (c.hp <= 0) { if (c.barrel) { c.alive = false; c.mesh.visible = false; out.barrels.push(c); } else destroySeg(c, p); }
+    else if (dmg > 12 && !c.bars) { const n = new V3().subVectors(p, cp); n.y = 0; if (n.lengthSq() < 1e-4) n.set(1, 0, 0); n.normalize(); n.set(Math.abs(n.x) > Math.abs(n.z) ? Math.sign(n.x) : 0, 0, Math.abs(n.x) > Math.abs(n.z) ? 0 : Math.sign(n.z)); decal(cp, n, .4 + dmg / 120, 'scorch'); spawnChunks({ min: cp.clone().addScalar(-.3), max: cp.clone().addScalar(.3) }, p, 3, c.mesh?.material || M.conc); } }
+  for (const t of towers) { if (t.dead) continue; const d = Math.hypot(p.x - t.x, p.z - t.z); if (d < R + 2.2 && p.y < 9) { t.hp -= power * (1 - Math.min(1, d / (R + 2.2))); if (t.hp <= 0) { t.dead = true; t.dir.set(t.x - p.x, 0, t.z - p.z).normalize(); if (t.col) t.col.alive = false; out.towers.push(t); audio.play('metaldrop', { g: 1, rate: .5, pos: new V3(t.x, 4, t.z), ref: 25 }); } } }
+  if (p.y < hAt(p.x, p.z) + 1.2) decal(new V3(p.x, hAt(p.x, p.z) + .06, p.z), new V3(0, 1, 0), 1 + power / 120, 'scorch');
+  return out;
+}
+export function breach(p, R) { return damageArea(p, R, 400); }
 
 export function buildWorld() { buildTerrain(); buildPrison(); buildForest();
   tunM = new THREE.MeshStandardMaterial({ map: tex('coast_sand_01_diff', 1), normalMap: tex('coast_sand_01_nor', 1, false), color: 0x6e5842, roughness: 1, side: THREE.BackSide, envMapIntensity: .05 });

@@ -40,7 +40,7 @@ export function buildPlane() {
   scene.add(g);
 }
 export function planeTick(dt) {
-  PLANE.t += dt; PLANE.pos.addScaledVector(PLANE.vel, dt); PLANE.g.position.copy(PLANE.pos); PLANE.g.rotation.set(0, -Math.PI / 2, Math.sin(PLANE.t * .6) * .01);   // курс на восток (+x)
+  PLANE.t += dt; PLANE.pos.addScaledVector(PLANE.vel, dt); PLANE.g.position.copy(PLANE.pos); PLANE.g.rotation.set(0, -Math.PI / 2, Math.sin(PLANE.t * .35) * .004); PLANE.g.updateMatrixWorld(true);   // курс на восток (+x), плавно
   for (const p of PLANE.props) p.rotation.z += dt * 38;
   const open = clamp((PLANE.t - 18) / 6, 0, 1); PLANE.ramp.rotation.x = -.95 + open * 1.05; PLANE.door.rotation.x = .95 - open * .8; PLANE.door.position.y = 1.4 + open * .6;
   const green = PLANE.t >= 30; PLANE.lampR.material.emissiveIntensity = green ? 0 : (Math.sin(PLANE.t * 6) > 0 || PLANE.t < 24 ? 3 : .3); PLANE.lampG.material.emissiveIntensity = green ? 4 : 0;

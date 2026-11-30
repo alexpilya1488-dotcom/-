@@ -1,6 +1,7 @@
 // персонажи режима «Десант»: модели, одежда, оружие, анимации, отряд, охрана, бой
 import * as THREE from 'three';
 import * as SU from 'three/addons/utils/SkeletonUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { scene, camera, V3, clamp, R2, A, audio, pick, fx, boom } from './core.js';
 import { collide, groundAt, rayCols, hAt, tunFloor, PR, BLK, CELL, cells, guardPosts, inPrison, breach } from './world.js';
 
@@ -16,8 +17,40 @@ export function prepClips() {
   // оружие: нормализовать материалы и масштаб
   const fixGun = (g, len) => { const b = new THREE.Box3().setFromObject(g.scene), sz = b.getSize(new V3()), s = len / Math.max(sz.x, sz.z); g.scene.scale.setScalar(s); g.scene.traverse(o => { if (!o.isMesh) return; const n = (o.material.name || '').toLowerCase();
     o.material = new THREE.MeshStandardMaterial({ color: n.includes('wood') ? (n.includes('dark') ? 0x3a2416 : 0x6a3c20) : n.includes('light') ? 0x55585c : n.includes('green') ? 0x3a4430 : n.includes('glass') ? 0x101820 : 0x1c1e20, roughness: n.includes('wood') ? .7 : .42, metalness: n.includes('wood') ? 0 : .75 }); o.castShadow = true; }); };
-  fixGun(A.ak, .9); fixGun(A.pistol, .21);
+  A.ak = { scene: buildAK74() }; A.pistol = { scene: buildPB() };
   A.shovel.scene.scale.setScalar(1.35); A.shovel.scene.traverse(o => { if (o.isMesh) o.castShadow = true; });
+}
+
+// ---------- оружие из скруглённых деталей ----------
+const gm = { steel: new THREE.MeshStandardMaterial({ color: 0x2a2c2e, metalness: .85, roughness: .38 }), black: new THREE.MeshStandardMaterial({ color: 0x141516, metalness: .1, roughness: .62 }), park: new THREE.MeshStandardMaterial({ color: 0x1d1f20, metalness: .6, roughness: .5 }) };
+export function buildAK74() {
+  const g = new THREE.Group(), R = (w, h, d, r) => new RoundedBoxGeometry(w, h, d, 3, r), add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; g.add(o); return o; };
+  add(R(.34, .062, .042, .012), gm.park, .13, .045, 0);   // ствольная коробка
+  add(R(.3, .028, .04, .013), gm.park, .14, .085, 0);    // крышка
+  add(R(.05, .012, .03, .004), gm.steel, .02, .099, 0); add(R(.025, .02, .012, .004), gm.steel, .24, .09, 0);   // прицельная планка
+  add(R(.22, .052, .05, .016), gm.black, .41, .04, 0); add(R(.2, .03, .036, .012), gm.black, .41, .083, 0);   // цевьё и накладка газовой трубки
+  add(new THREE.CylinderGeometry(.0105, .0105, .27, 14).rotateZ(Math.PI / 2), gm.steel, .58, .042, 0);   // ствол
+  add(new THREE.CylinderGeometry(.008, .008, .18, 10).rotateZ(Math.PI / 2), gm.steel, .47, .072, 0);   // газовая трубка
+  add(R(.012, .045, .018, .004), gm.steel, .6, .075, 0); add(new THREE.CylinderGeometry(.002, .002, .03, 6), gm.steel, .6, .1, 0);   // мушка
+  add(new THREE.CylinderGeometry(.016, .016, .085, 16).rotateZ(Math.PI / 2), gm.steel, .745, .042, 0);   // дульный тормоз
+  for (const x of [.73, .755]) add(new THREE.CylinderGeometry(.0165, .0165, .008, 16).rotateZ(Math.PI / 2), gm.black, x, .042, 0);
+  // изогнутый магазин
+  for (let i = 0; i < 6; i++) { const a = .18 + i * .075, y = -.01 - i * .043, x = .1 + i * .016 + i * i * .003; add(R(.06, .05, .03, .008), gm.black, x, y, 0, 0, 0, a); }
+  add(R(.028, .1, .034, .012), gm.black, -.005, -.04, 0, 0, 0, .32);   // пистолетная рукоять
+  add(R(.05, .012, .03, .005), gm.steel, .05, -.005, 0); add(new THREE.TorusGeometry(.022, .004, 6, 16, Math.PI), gm.steel, .045, .0, 0, Math.PI, 0, 0);   // спусковая скоба
+  // складной приклад
+  add(R(.05, .065, .038, .012), gm.black, -.06, .045, 0); add(R(.3, .034, .03, .012), gm.black, -.22, .042, 0, 0, 0, -.06); add(R(.025, .12, .034, .01), gm.black, -.37, .025, 0, 0, 0, -.05);
+  add(R(.18, .02, .028, .008), gm.black, -.2, -.0, 0, 0, 0, .18);
+  return g;
+}
+export function buildPB() {
+  const g = new THREE.Group(), R = (w, h, d, r) => new RoundedBoxGeometry(w, h, d, 3, r), add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; g.add(o); return o; };
+  add(R(.15, .032, .028, .01), gm.park, .045, .045, 0); add(R(.12, .02, .026, .008), gm.steel, .05, .022, 0);
+  add(new THREE.CylinderGeometry(.017, .017, .19, 18).rotateZ(Math.PI / 2), gm.black, .21, .04, 0);   // глушитель
+  for (const x of [.13, .3]) add(new THREE.CylinderGeometry(.0175, .0175, .008, 18).rotateZ(Math.PI / 2), gm.steel, x, .04, 0);
+  add(R(.032, .1, .03, .012), gm.black, -.01, -.025, 0, 0, 0, .25); add(new THREE.TorusGeometry(.017, .003, 6, 14, Math.PI), gm.steel, .03, .005, 0, Math.PI, 0, 0);
+  add(R(.01, .012, .02, .003), gm.steel, -.02, .065, 0);
+  return g;
 }
 
 // ---------- одежда шейдером по зонам тела (в исходной позе T: руки вдоль X) ----------
@@ -47,30 +80,47 @@ else if (zn == 3.0) { diffuseColor.rgb = uBo * (.85 + .3 * vn(vRest * 30.0)); cl
   m.customProgramCacheKey = () => 'dress' + look; return m;
 }
 // снаряжение на костях
-const gearM = { olive: new THREE.MeshStandardMaterial({ color: 0x4a4e38, roughness: .85 }), dark: new THREE.MeshStandardMaterial({ color: 0x1e201c, roughness: .8 }), navy: new THREE.MeshStandardMaterial({ color: 0x151b25, roughness: .7 }), strap: new THREE.MeshStandardMaterial({ color: 0x2a2a22, roughness: .9 }), glass: new THREE.MeshStandardMaterial({ color: 0x0a0d10, roughness: .1, metalness: .6 }) };
+const gearM = { olive2: new THREE.MeshStandardMaterial({ color: 0x585c42, roughness: .9 }), olive: new THREE.MeshStandardMaterial({ color: 0x4a4e38, roughness: .85 }), dark: new THREE.MeshStandardMaterial({ color: 0x1e201c, roughness: .8 }), navy: new THREE.MeshStandardMaterial({ color: 0x151b25, roughness: .7 }), strap: new THREE.MeshStandardMaterial({ color: 0x2a2a22, roughness: .9 }), glass: new THREE.MeshStandardMaterial({ color: 0x0a0d10, roughness: .1, metalness: .6 }) };
 function gear(root, look) {
   const bones = {}; root.traverse(o => { if (o.isBone) bones[o.name] = o; });
   const att = (bone, mesh, p, r = [0, 0, 0], s = 1) => { mesh.position.set(...p); mesh.rotation.set(...r); mesh.scale.setScalar(s); mesh.castShadow = true; bones[bone].add(mesh); return mesh; };
   // кости в сантиметровом масштабе? проверим длину позвоночника и приведём к метрам
   const k = 1 / (bones.Head.getWorldScale(new V3()).x || 1);
+  const RB = (w, h, d, r = .02) => new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2.2, h / 2.2, d / 2.2));
+  const piece = (par, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; par.add(m); return m; };
   if (look === 'para') {
-    const h = new THREE.Group(); const shell = new THREE.Mesh(new THREE.SphereGeometry(.135, 18, 12, 0, Math.PI * 2, 0, Math.PI * .55), gearM.olive); shell.scale.set(1, .95, 1.12); h.add(shell);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(.13, .012, 6, 24).rotateX(Math.PI / 2), gearM.dark); rim.position.y = .01; h.add(rim);
-    const nvg = new THREE.Mesh(new THREE.BoxGeometry(.06, .04, .03), gearM.dark); nvg.position.set(0, .07, .14); h.add(nvg);
+    // шлем: сфера с вырезом под уши, обод, крепление ПНВ
+    const h = new THREE.Group(); const shell = piece(h, new THREE.SphereGeometry(.138, 28, 18, 0, Math.PI * 2, 0, Math.PI * .56), gearM.olive, 0, 0, 0); shell.scale.set(1, .93, 1.1);
+    for (const sx of [-1, 1]) { const ear = piece(h, new THREE.SphereGeometry(.05, 14, 10), gearM.olive, sx * .125, -.035, 0); ear.scale.set(.5, 1, 1.3); }
+    piece(h, new THREE.TorusGeometry(.136, .009, 8, 36).rotateX(Math.PI / 2), gearM.dark, 0, .006, 0).scale.set(1, 1, 1.1);
+    piece(h, RB(.06, .04, .025, .008), gearM.dark, 0, .075, .148);
+    for (const sx of [-1, 1]) piece(h, RB(.012, .07, .02, .004), gearM.dark, sx * .13, .04, .02);
     att('Head', h, [0, .1 * k, .015 * k], [0, 0, 0], k);
-    const vest = new THREE.Group(); const plate = new THREE.Mesh(new THREE.BoxGeometry(.34, .36, .27), gearM.olive); vest.add(plate);
-    for (let i = 0; i < 3; i++) { const p = new THREE.Mesh(new THREE.BoxGeometry(.085, .12, .05), gearM.olive); p.position.set(-.1 + i * .1, -.08, .155); vest.add(p); }
-    const radio = new THREE.Mesh(new THREE.BoxGeometry(.05, .12, .04), gearM.dark); radio.position.set(.13, .1, .14); vest.add(radio);
-    att('spine_03', vest, [0, .05 * k, .01 * k], [0, 0, 0], k);
-    const pack = new THREE.Group(); const bag = new THREE.Mesh(new THREE.BoxGeometry(.32, .44, .2), gearM.olive); pack.add(bag); const roll = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, .34, 10).rotateZ(Math.PI / 2), gearM.strap); roll.position.set(0, .26, 0); pack.add(roll);
-    const shov = A.shovel.scene.clone(); shov.scale.setScalar(.7); shov.rotation.set(0, 0, .2); shov.position.set(.12, -.05, -.12); pack.add(shov);
-    att('spine_03', pack, [0, 0, -.23 * k], [0, 0, 0], k);
-    const belt = new THREE.Mesh(new THREE.TorusGeometry(.17, .03, 6, 20).rotateX(Math.PI / 2), gearM.strap); belt.scale.set(1, 1, .75); att('pelvis', belt, [0, .06 * k, 0], [0, 0, 0], k);
+    // плитник с подсумками и рацией
+    const vest = new THREE.Group(); piece(vest, RB(.33, .34, .065, .025), gearM.olive, 0, 0, .115); piece(vest, RB(.33, .34, .06, .025), gearM.olive, 0, 0, -.11);
+    for (const sx of [-1, 1]) piece(vest, RB(.06, .3, .22, .02), gearM.olive, sx * .155, -.02, 0);
+    for (let i = 0; i < 3; i++) { piece(vest, RB(.085, .13, .05, .014), gearM.olive2, -.1 + i * .1, -.07, .165); piece(vest, RB(.088, .018, .055, .006), gearM.olive, -.1 + i * .1, -.002, .168); }
+    piece(vest, RB(.05, .13, .045, .012), gearM.dark, .14, .1, .16); piece(vest, new THREE.CylinderGeometry(.004, .004, .14, 6), gearM.dark, .155, .22, .16);
+    for (const sx of [-1, 1]) piece(vest, RB(.05, .02, .24, .008), gearM.strap, sx * .09, .175, 0);
+    att('spine_03', vest, [0, .04 * k, .005 * k], [0, 0, 0], k);
+    // рюкзак с клапаном, лямками и скаткой; сбоку лопата
+    const pack = new THREE.Group(); piece(pack, RB(.31, .42, .19, .05), gearM.olive, 0, 0, 0); piece(pack, RB(.3, .13, .2, .04), gearM.olive2, 0, .17, .005); piece(pack, RB(.22, .16, .07, .03), gearM.olive2, 0, -.08, -.12);
+    for (const sx of [-1, 1]) { piece(pack, RB(.07, .22, .07, .025), gearM.olive2, sx * .18, -.02, 0); piece(pack, RB(.035, .38, .015, .006), gearM.strap, sx * .08, 0, .1); }
+    piece(pack, new THREE.CylinderGeometry(.065, .065, .34, 16).rotateZ(Math.PI / 2), gearM.strap, 0, .25, 0);
+    const shov = A.shovel.scene.clone(); shov.scale.setScalar(.7); shov.rotation.set(0, 0, .2); shov.position.set(.17, -.05, -.05); pack.add(shov);
+    att('spine_03', pack, [0, 0, -.22 * k], [0, 0, 0], k);
+    const belt = new THREE.Group(); piece(belt, new THREE.TorusGeometry(.17, .028, 8, 32).rotateX(Math.PI / 2), gearM.strap, 0, 0, 0).scale.set(1, 1, .78);
+    for (const a of [.6, 1.1, 2.1, 2.6]) piece(belt, RB(.07, .09, .05, .015), gearM.olive2, Math.sin(a) * .18, -.02, Math.cos(a) * .14, 0, a, 0);
+    att('pelvis', belt, [0, .06 * k, 0], [0, 0, 0], k);
+    for (const [bn, sx] of [['calf_l', 1], ['calf_r', -1]]) if (bones[bn]) att(bn, (() => { const kp = new THREE.Mesh(RB(.1, .09, .06, .025), gearM.dark); return kp; })(), [0, .03 * k, .07 * k], [0, 0, 0], k);
   } else if (look === 'guard') {
-    const cap = new THREE.Group(); const top = new THREE.Mesh(new THREE.SphereGeometry(.125, 16, 10, 0, Math.PI * 2, 0, Math.PI * .5), gearM.navy); top.scale.set(1, .7, 1.1); cap.add(top);
-    const visor = new THREE.Mesh(new THREE.CylinderGeometry(.11, .12, .012, 16, 1, false, -1.2, 2.4), gearM.navy); visor.position.set(0, 0, .07); cap.add(visor);
+    const cap = new THREE.Group(); piece(cap, new THREE.SphereGeometry(.128, 24, 14, 0, Math.PI * 2, 0, Math.PI * .5), gearM.navy, 0, 0, 0).scale.set(1, .72, 1.1);
+    piece(cap, new THREE.CylinderGeometry(.11, .118, .012, 24, 1, false, -1.2, 2.4), gearM.navy, 0, 0, .07);
+    piece(cap, RB(.05, .03, .006, .004), new THREE.MeshStandardMaterial({ color: 0xc9a440, metalness: .8, roughness: .3 }), 0, .045, .125);
     att('Head', cap, [0, .1 * k, .01 * k], [0, 0, 0], k);
-    const vest = new THREE.Mesh(new THREE.BoxGeometry(.33, .3, .25), gearM.navy); att('spine_03', vest, [0, .03 * k, .01 * k], [0, 0, 0], k);
+    const vest = new THREE.Group(); piece(vest, RB(.32, .3, .06, .025), gearM.navy, 0, 0, .11); piece(vest, RB(.32, .3, .055, .025), gearM.navy, 0, 0, -.105); for (const sx of [-1, 1]) piece(vest, RB(.06, .26, .21, .02), gearM.navy, sx * .15, -.02, 0);
+    piece(vest, RB(.12, .05, .01, .005), new THREE.MeshStandardMaterial({ color: 0xd8d8d8, roughness: .8 }), 0, .04, .145);
+    att('spine_03', vest, [0, .03 * k, .01 * k], [0, 0, 0], k);
   }
   return bones;
 }
@@ -100,13 +150,13 @@ export class Char {
     const src = kind === 'ak' ? A.ak : kind === 'pm' ? A.pistol : kind === 'shovel' ? A.shovel : null; if (!src && kind !== 'rpg') return;
     const k = 1 / (this.bones.hand_r.getWorldScale(new V3()).x || 1), g = new THREE.Group();
     if (kind === 'rpg') { g.add(rpgModel()); } else g.add(src.scene.clone());
-    if (kind === 'ak') { g.rotation.set(0, Math.PI / 2, -Math.PI / 2); g.position.set(-.02 * k, .1 * k, .03 * k); }
-    else if (kind === 'pm') { g.rotation.set(0, Math.PI / 2, -Math.PI / 2); g.position.set(-.01 * k, .08 * k, .02 * k); }
+    if (kind === 'ak') { g.rotation.set(0, Math.PI / 2, -Math.PI / 2); g.position.set(-.035 * k, .055 * k, .02 * k); }
+    else if (kind === 'pm') { g.rotation.set(0, Math.PI / 2, -Math.PI / 2); g.position.set(-.03 * k, .05 * k, .015 * k); }
     else if (kind === 'rpg') { g.rotation.set(0, Math.PI / 2, -Math.PI / 2); g.position.set(0, .12 * k, .05 * k); }
     else { g.rotation.set(Math.PI / 2, 0, 0); g.position.set(0, .08 * k, 0); }
     g.scale.multiplyScalar(k); this.bones.hand_r.add(g); this.gunMesh = g;
   }
-  muzzle() { if (!this.gunMesh) return this.pos.clone().setY(this.pos.y + 1.4); const m = this.weapon === 'ak' ? new V3(.45, 0, 0) : new V3(.12, .02, 0); this.gunMesh.updateWorldMatrix(true, true); return this.gunMesh.children[0].localToWorld(m.divideScalar(this.gunMesh.children[0].scale.x || 1)); }
+  muzzle() { if (!this.gunMesh) return this.pos.clone().setY(this.pos.y + 1.4); const m = this.weapon === 'ak' ? new V3(.8, .042, 0) : new V3(.31, .04, 0); this.gunMesh.updateWorldMatrix(true, true); return this.gunMesh.children[0].localToWorld(m); }
   update(dt) { this.mixer.update(dt); this.g.rotation.y = this.yaw; }
   chest() { return this.pos.clone().setY(this.pos.y + this.h * .72); }
   head() { return this.pos.clone().setY(this.pos.y + this.h * .92); }
@@ -207,7 +257,8 @@ export function followTick(f, dt, slot, leader, ctx) {
   for (let i = trail.length - 1; i > 0; i--) { acc += trail[i].distanceTo(trail[i - 1]); if (acc >= slot) { tgt = trail[i - 1].clone(); break; } }
   if (acc < slot && trail.length) tgt = trail[0].clone();
   const to = tgt.clone().sub(c.pos), dxz = Math.hypot(to.x, to.z); let spd = 0;
-  if (dxz > .4) { spd = clamp(dxz * 1.6, 1.2, leader.sprint ? 6.2 : leader.stance === 'crouch' ? 2.2 : 4.6); const st = Math.min(dxz, spd * dt); c.pos.x += to.x / dxz * st; c.pos.z += to.z / dxz * st; c.yaw = Math.atan2(-to.x, -to.z); }
+  if (dxz > .4) { spd = clamp(dxz * 1.6, 1.2, leader.sprint ? 6.2 : leader.stance === 'crouch' ? 2.2 : 4.6); const st = Math.min(dxz, spd * dt); c.pos.x += to.x / dxz * st; c.pos.z += to.z / dxz * st; c.yaw = Math.atan2(-to.x, -to.z); f.idle = 0; }
+  else { f.idle = (f.idle || 0) + dt; if (f.idle > .6) { const want = leader.yaw + (f.sector ?? 0) + Math.sin(f.idle * .3 + slot) * .35; let dy = want - c.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); c.yaw += clamp(dy, -1.5 * dt, 1.5 * dt); } }
   c.pos.y += (tgt.y - c.pos.y) * Math.min(1, dt * 8);
   if (dxz > 25) c.pos.copy(tgt);   // отстал — догнал
   c.stance = leader.inTunnel || leader.stance === 'crouch' ? 'crouch' : leader.stance === 'prone' ? 'prone' : 'stand'; c.h = c.stance === 'stand' ? 1.8 : c.stance === 'crouch' ? 1.25 : .5;
