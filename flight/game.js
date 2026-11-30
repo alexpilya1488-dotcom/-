@@ -621,6 +621,19 @@ function drawRaidOSD() {
 const SWT = { garages: [], hostages: [], docs: [], cache: null, mtype: 'clear', got: 0, failT: 0, cops: [], teams: [], g: new THREE.Group(), houses: [], tiles: [], terr: [], cars: [], trees: [], fences: [], fires: [], police: [], lights: [], mission: 0, nextT: 0, done: false, C: new V3(), collapse: [] };
 scene.add(SWT.g);
 const HW = 10, HD = 7.5, TILE = 1.25, WTH = .3, ROWS = [[0, .9], [.9, 2.0], [2.9, .9], [3.8, 2.0]], RH = 2.3, TOP = 5.8;
+const STAIR = { x0: -4.7, x1: -3.6, z0: -3.3, z1: 1.25, y1: 3.09, n: 16 };   // лестница в доме (локальные координаты)
+// опора под ногами в деревне: земля, пол, ступени лестницы, плиты второго этажа
+function swFloor(p, y) {
+  let s = 0;
+  for (const h of SWT.houses) { const l = p.clone().applyMatrix4(h.inv); if (Math.abs(l.x) > HW / 2 - .05 || Math.abs(l.z) > HD / 2 - .05) continue;
+    s = Math.max(s, .2); const r = stairY(l);
+    if (r !== null && r <= y + .5) s = Math.max(s, r);
+    if (y > 2.5) { const i = Math.floor((l.x + HW / 2) / 2.5), j = Math.floor((l.z + HD / 2) / 2.5), sl = h.slabs[clamp(i, 0, 3) * 3 + clamp(j, 0, 2)]; if (sl && sl.alive) s = Math.max(s, STAIR.y1); }
+  }
+  return s;
+}
+function stairY(l) { return l.x > STAIR.x0 && l.x < STAIR.x1 && l.z > STAIR.z0 - .05 && l.z < STAIR.z1 + .05 ? .2 + clamp((l.z - STAIR.z0) / (STAIR.z1 - STAIR.z0), 0, 1) * (STAIR.y1 - .2) : null; }
+function underStair(p, y) { for (const h of SWT.houses) { const r = stairY(p.clone().applyMatrix4(h.inv)); if (r !== null && r > y + .5 && r < y + 1.9) return true; } return false; }
 const swMats = {
   wall: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9, metalness: 0 }),
   frame: new THREE.MeshStandardMaterial({ color: 0xece9e2, roughness: .6, metalness: .05 }),
@@ -691,9 +704,20 @@ function addHouse(lx, lz, yaw, color, roofColor) {
   // перекрытия, фронтоны, мебель
   const st = h.stat; st.position.copy(h.pos); st.rotation.y = yaw; SWT.g.add(st); const roofM = new THREE.MeshStandardMaterial({ color: roofColor, roughness: .55, metalness: .35 });
   const box = (w, hh, d, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, hh, d), mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; st.add(m); return m; };
-  h.slabs = []; for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) { const wm = h.m.clone().multiply(new THREE.Matrix4().makeTranslation(-HW / 2 + 1.25 + i * 2.5, 2.92, -HD / 2 + 1.25 + j * 2.5)); const sl = { h, i, j, alive: true, idx: swIM.slab.count++, center: new V3().setFromMatrixPosition(wm) }; swIM.slab.setMatrixAt(sl.idx, wm); h.slabs.push(sl); }
+  h.slabs = []; for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) { const wm = h.m.clone().multiply(new THREE.Matrix4().makeTranslation(-HW / 2 + 1.25 + i * 2.5, 2.92, -HD / 2 + 1.25 + j * 2.5)); const sl = { h, i, j, alive: true, idx: swIM.slab.count++, center: new V3().setFromMatrixPosition(wm) }; if (i === 0 && j < 2) { sl.alive = false; swIM.slab.setMatrixAt(sl.idx, ZERO); } else swIM.slab.setMatrixAt(sl.idx, wm); h.slabs.push(sl); }
   h.slab = { set visible(v) { if (!v) for (const sl of h.slabs) killSlab(sl); } };   // межэтажное перекрытие из плит
-  box(HW - .4, .06, HD - .4, 0, 2.72, 0, new THREE.MeshStandardMaterial({ color: 0xd8d2c6, roughness: .95 }));   // потолок первого этажа box(HW + .2, .2, HD + .2, 0, .1, 0, swMats.slab); box(HW - .1, .2, HD - .1, 0, TOP + .1, 0, swMats.slab);
+  { const ceil = new THREE.MeshStandardMaterial({ color: 0xd8d2c6, roughness: .95 }); box(7.3, .06, HD - .4, 1.15, 2.72, 0, ceil); box(2.3, .06, 2.3, -3.65, 2.72, 2.4, ceil); }   // потолок первого этажа (с проёмом)
+  { // деревянная лестница на второй этаж вдоль левой стены
+    const wood = new THREE.MeshStandardMaterial({ color: 0x7a5a40, roughness: .75 }), n = STAIR.n, run = (STAIR.z1 - STAIR.z0) / n, rise = (STAIR.y1 - .2) / n, sx = (STAIR.x0 + STAIR.x1) / 2, sw = STAIR.x1 - STAIR.x0;
+    for (let k = 0; k < n; k++) { box(sw, .05, run + .03, sx, .2 + rise * (k + 1) - .025, STAIR.z0 + run * (k + .5), wood); box(sw - .04, rise, .03, sx, .2 + rise * (k + .5), STAIR.z0 + run * k + .015, wood); }
+    const len = Math.hypot(STAIR.z1 - STAIR.z0, STAIR.y1 - .2), ang = Math.atan2(STAIR.y1 - .2, STAIR.z1 - STAIR.z0);
+    for (const x of [STAIR.x0 + .04, STAIR.x1 - .04]) { const m = box(.07, .28, len, x, (STAIR.y1 + .2) / 2 - .12, (STAIR.z0 + STAIR.z1) / 2, wood); m.rotation.x = -ang; }   // косоуры
+    const rail = (x0, z0, x1, z1, y0, y1) => { const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, m = box(.05, .05, Math.hypot(dx, dy, dz), (x0 + x1) / 2, (y0 + y1) / 2 + .9, (z0 + z1) / 2, wood); m.rotation.set(-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0, 'YXZ'); };
+    rail(STAIR.x1 - .04, STAIR.z0, STAIR.x1 - .04, STAIR.z1, .2, STAIR.y1);   // перила лестницы
+    for (let k = 0; k <= 6; k++) { const z = STAIR.z0 + (STAIR.z1 - STAIR.z0) * k / 6; box(.04, .9, .04, STAIR.x1 - .04, .2 + (STAIR.y1 - .2) * k / 6 + .45, z, wood); }
+    rail(-2.48, -HD / 2 + .35, -2.48, 1.25, STAIR.y1, STAIR.y1); rail(STAIR.x1, 1.25, -2.48, 1.25, STAIR.y1, STAIR.y1);   // ограждение проёма на втором этаже
+    for (let k = 0; k <= 5; k++) box(.04, .9, .04, -2.48, STAIR.y1 + .45, -HD / 2 + .35 + (1.25 + HD / 2 - .35) * k / 5, wood);
+  } box(HW + .2, .2, HD + .2, 0, .1, 0, swMats.slab); box(HW - .1, .2, HD - .1, 0, TOP + .1, 0, swMats.slab);
   const gab = new THREE.Shape(); gab.moveTo(-run + .45, 0); gab.lineTo(run - .45, 0); gab.lineTo(0, RH - .1); gab.lineTo(-run + .45, 0);
   for (const s of [-1, 1]) { const m = new THREE.Mesh(new THREE.ExtrudeGeometry(gab, { depth: WTH, bevelEnabled: false }).rotateY(Math.PI / 2), new THREE.MeshStandardMaterial({ color, roughness: .9 })); m.position.set(s * (HW / 2) - (s > 0 ? WTH : 0), TOP, 0); m.castShadow = true; st.add(m); }
   const brickM = new THREE.MeshStandardMaterial({ color: 0x8a4a36, roughness: .9 });
@@ -702,7 +726,7 @@ function addHouse(lx, lz, yaw, color, roofColor) {
   box(1.3, .2, .9, -.62, .1, -HD / 2 - .55, swMats.slab);   // крыльцо
   for (const s2 of [-1, 1]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(.06, .06, HW + .4, 8).rotateZ(Math.PI / 2), swMats.frame); m.position.set(0, TOP - .02, s2 * (run - .02)); st.add(m); }   // водостоки
   const furn = new THREE.MeshStandardMaterial({ color: 0x6a5040, roughness: .8 }), sofa = new THREE.MeshStandardMaterial({ color: 0x4a5a6a, roughness: 1 });
-  for (const fy of [.2, 3.01]) { box(1.6, .75, .9, -2.4, fy + .38, 1.2, furn); box(2.2, .8, .9, 2, fy + .4, 2.4, sofa); box(.5, 1.9, .9, 4.2, fy + .95, -2.6, furn); box(.06, 2.3, HD - .5, -.6, fy + 1.15, 0, new THREE.MeshStandardMaterial({ color, roughness: .9 })); }
+  for (const fy of [.2, STAIR.y1]) { box(1.6, .75, .9, -1.7, fy + .38, 1.2, furn); box(2.2, .8, .9, 2, fy + .4, 2.4, sofa); box(.5, 1.9, .9, 4.2, fy + .95, -2.6, furn); box(.06, 2.3, HD - .5, -.6, fy + 1.15, 0, new THREE.MeshStandardMaterial({ color, roughness: .9 })); }
   SWT.houses.push(h); return h;
 }
 function killSlab(sl, from = null) {
@@ -1008,11 +1032,11 @@ function startSwat(n = 1) {
   for (const k in swIM) { swIM[k].instanceMatrix.needsUpdate = true; if (swIM[k].instanceColor) swIM[k].instanceColor.needsUpdate = true; }
   // цели миссии
   const mt = SWT.mtype;
-  if (mt === 'docs') { const spots = [...SWT.houses.slice(0, 4).map(h => new V3(R2() * 5, .82, R2() * 3).applyMatrix4(h.m)), ...SWT.garages.map(G => new V3(R2() * 1.5, .05, R2() * 3).applyMatrix4(G.g.matrixWorld))].sort(() => Math.random() - .5).slice(0, 3);
+  if (mt === 'docs') { const spots = [...SWT.houses.slice(0, 4).map((h, k) => (k % 2 ? new V3(.6 + Math.random() * 2.6, STAIR.y1 + .05, R2() * 1.2) : new V3(-1.7 + R2() * .5, .97, 1.2 + R2() * .2)).applyMatrix4(h.m)), ...SWT.garages.map(G => new V3(R2() * 1.5, .05, R2() * 3).applyMatrix4(G.g.matrixWorld))].sort(() => Math.random() - .5).slice(0, 3);
     for (const q of spots) { const g = new THREE.Group(); buildDocs(g); g.position.copy(q); const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex, color: 0xffd27a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); glow.scale.setScalar(.9); glow.position.y = .15; g.add(glow); SWT.g.add(g); SWT.docs.push({ g, got: false }); } }
   if (mt === 'cache' && SWT.garages.length) { const G = SWT.garages[(Math.random() * SWT.garages.length) | 0], g = new THREE.Group(); buildCache(g); g.position.copy(new V3(0, 0, .8).applyMatrix4(G.g.matrixWorld)); g.rotation.y = G.g.rotation.y; SWT.g.add(g); SWT.cache = { g, G, dead: false }; }
   // террористы у окон
-  const wins = SWT.tiles.filter(t => t.win).sort(() => Math.random() - .5), nT = Math.min(wins.length, 4 + n * 2);
+  const wins = SWT.tiles.filter(t => t.win && !(t.side === 'left' && t.c === 4)).sort(() => Math.random() - .5), nT = Math.min(wins.length, 4 + n * 2);
   if (mt === 'hostage') { const H = SWT.houses[(Math.random() * SWT.houses.length) | 0]; wins.sort((a, b) => (b.h === H) - (a.h === H));
     for (let i = 0; i < 2; i++) { const g = new THREE.Group(); buildSoldier(g, 'civil'); g.userData.arms.visible = false; g.position.copy(new V3(R2() * 5, i ? 2.98 : .2, R2() * 3).applyMatrix4(H.m)); g.rotation.y = Math.random() * 6; SWT.g.add(g); poseSoldier(g, .9); SWT.hostages.push({ g, h: H, alive: true, fallT: 0 }); }
     SWT.hostH = H; }
@@ -1033,7 +1057,7 @@ function startSwat(n = 1) {
     for (let i = 0; i < 3; i++) { const c = addCop(new V3(C.x + tx + R2() * 3, 0, C.z + tz + R2() * 3), new V3(C.x + (x0 + x1) / 2, 0, C.z), tm); c.acc = .004; tm.members.push(c); } SWT.teams.push(tm); }
   OP.b = null; OP.pad = new V3(C.x + cx - 6, .05, C.z + .5); OP.ant = new V3(C.x + cx - 10, 3.4, C.z - 4); OP.jam = []; OP.wind.set(R2() * 6, 0, R2() * 6);
   OP.stock = 2 + (INV.fpv || 0); INV.fpv = 0; OP.link = 'radio'; OP.yaw = -Math.PI / 2;
-  player.pos.set(C.x + cx - 6, 0, C.z - 2); look.yaw = -Math.PI / 2; look.pitch = .05; sub = 'foot'; truck.g.visible = false; plane.visible = false;
+  player.pos.set(C.x + cx - 6, 0, C.z - 2); player.vy = 0; look.yaw = -Math.PI / 2; look.pitch = .05; sub = 'foot'; truck.g.visible = false; plane.visible = false;
   if (!IC.mesh) { buildInterceptor(icProto); IC.mesh = icProto; scene.add(icProto); }
   // катапульта крылатого ударного БПЛА — позади оцепления
   buildCountryside(x0, x1, z0, z1);
@@ -1099,7 +1123,7 @@ function swatTick(dt) {
   }
   policeTick(dt);
   // документы: подобрать, подойдя вплотную
-  for (const d of SWT.docs) { if (d.got) continue; d.g.rotation.y += dt; if (sub === 'foot' && player.pos.distanceTo(d.g.position.clone().setY(0)) < 1.6 && d.g.position.y - player.pos.y < 2) { d.got = true; d.g.visible = false; SWT.got++; score += 300; sfx.click(); flashWarn(`Документы: ${SWT.got} из ${SWT.docs.length}`, true); hud(); } }
+  for (const d of SWT.docs) { if (d.got) continue; d.g.rotation.y += dt; if (sub === 'foot' && Math.hypot(player.pos.x - d.g.position.x, player.pos.z - d.g.position.z) < 1.6 && d.g.position.y - player.pos.y < 2 && d.g.position.y - player.pos.y > -.3) { d.got = true; d.g.visible = false; SWT.got++; score += 300; sfx.click(); flashWarn(`Документы: ${SWT.got} из ${SWT.docs.length}`, true); hud(); } }
   for (const H of SWT.hostages) if (!H.alive && H.fallT < 1) { H.fallT = Math.min(1, H.fallT + dt * 2); H.g.rotation.x = -H.fallT * Math.PI / 2; poseSoldier(H.g, 0); }
   updProjs(dt);
   const mt = SWT.mtype, hostAlive = SWT.hostages.every(H => H.alive);
@@ -1228,7 +1252,7 @@ function allyTick(dt) {
 }
 
 // ---------- игрок пешком ----------
-const player = { pos: new V3(), yaw: 0, pitch: 0, bob: 0 };
+const player = { pos: new V3(), yaw: 0, pitch: 0, bob: 0, vy: 0 };
 let look = { yaw: 0, pitch: .15 };
 
 // ---------- режимы и волны ----------
@@ -1744,8 +1768,13 @@ function footTick(dt, kx, ky) {
   const mv = f.clone().multiplyScalar(-my).addScaledVector(r, mx); if (mv.lengthSq() > 1) mv.normalize();
   const np = player.pos.clone().addScaledVector(mv, sp * dt);
   if (mode === 'op') { if (onRoof(np, .9)) player.pos.copy(np); }
-  else if (mode === 'swat') { if (W.pgun === 'ags') return; const a = houseHit(np.clone().setY(1)), b = houseHit(np.clone().setY(1.6)), door = h => !h || (h.t && h.t.door) || h.kind === 'glass'; if (door(a) && door(b) && !SWT.cars.some(c => !c.wreck && c.mesh.position.distanceTo(np) < 2)) player.pos.copy(np); }
+  else if (mode === 'swat') { if (W.pgun === 'ags') return; const a = houseHit(np.clone().setY(player.pos.y + 1)), b = houseHit(np.clone().setY(player.pos.y + 1.6)), door = h => !h || (h.t && h.t.door) || h.kind === 'glass'; if (door(a) && door(b) && !underStair(np, player.pos.y) && !SWT.cars.some(c => !c.wreck && c.mesh.position.distanceTo(np) < 2)) player.pos.copy(np); }
   else if (!hitBuilding(new V3(np.x, 1, np.z)) && riverDist(np.x, np.z) > RIVER_W / 2 + 1 && np.distanceTo(truck.pos) > 2.2) player.pos.copy(np);
+  if (mode === 'swat') {   // подъём по лестнице, падение в проём или с разрушенного перекрытия
+    const sup = swFloor(player.pos, player.pos.y);
+    if (player.pos.y - sup > .35 || player.vy < 0) { player.vy -= 9.81 * dt; player.pos.y += player.vy * dt; if (player.pos.y <= sup) { if (player.vy < -6.5) { const d = Math.round((-player.vy - 6) * 9); hp -= d; hurt = 1; flashWarn('Падение: −' + d); hud(); if (hp <= 0) gameOver('Вы разбились при падении'); } sfx.thud(); player.pos.y = sup; player.vy = 0; } }
+    else { player.pos.y = sup; player.vy = 0; }
+  }
   if (mv.lengthSq() > .01) { player.bob += dt * 9; const sN = Math.floor(player.bob / Math.PI); if (sN !== player.lastStep) { player.lastStep = sN; sfx.step(); } }
 }
 
