@@ -39,7 +39,7 @@ function start() {
   if (S.phase !== 'menu') { location.reload(); return; }
   $('#menu').hidden = true; $('#hud').hidden = false; S.phase = 'plane'; S.t = 0; S.time = 0; look.yaw = Math.PI / 2; look.pitch = -.08;
   P = new Char('para', 'Вы'); P.hold('ak'); P.maxHp = 100;
-  squad = ['Гром', 'Сокол', 'Кедр'].map((n, i) => { const c = new Char('para', n); c.hold('ak'); return { c, name: n, slot: 2.4 * (i + 1) + 1.2, sector: (i - 1) * .9 + (i === 1 ? Math.PI : 0) }; });
+  squad = ['Гром', 'Сокол', 'Кедр'].map((n, i) => { const c = new Char('para', n); c.hold('ak'); return { c, name: n, pitch: [.94, 1.04, .98][i], slot: 2.4 * (i + 1) + 1.2, sector: (i - 1) * .9 + (i === 1 ? Math.PI : 0) }; });
   const fc = friendCell(); friend = { c: new Char('friend', 'Друг'), friend: true, freed: false, slot: 1.4 }; friend.c.pos.set(fc.x1 - 1, 0, fc.side === 'n' ? fc.z0 + 1.3 : fc.z1 - 1.3); friend.c.yaw = fc.side === 'n' ? Math.PI : 0; friend.c.play('F', 'Sitting_Idle_Loop'); friend.c.pos.y = .02;
   spawnGuards();
   roomL = [0, 1, 2, 3].map(() => { const l = new THREE.PointLight(0xfff0d8, 0, 12, 1.5); scene.add(l); return l; });
@@ -66,6 +66,7 @@ function step(dt) {
   else if (S.phase === 'ground') phaseGround(dt);
   else if (S.phase === 'heli') phaseHeli(dt);
   updDebris(dt);
+  if (location.search.includes('debug')) window.__vox = Object.keys(audio.buf).filter(k => k.startsWith('v_')).length;
   if (S.phase === 'ground' || S.phase === 'heli') { guardsTick(dt, targets(), gctx); if (G.alarm && !S.alarmSaid) { S.alarmSaid = true; sayAny('alarm', true); } if (S.phase === 'ground' && friend?.freed && !S.heliSaid && P.pos.distanceTo(HELI.pos) < 60) { S.heliSaid = true; sayAny('heli', true); } }
   updProjs(dt); updTracers(dt); updFx(dt); updNoise(dt); sounds(dt); hud(dt);
   input.pressed.clear();
@@ -264,7 +265,7 @@ function melee() {   // удар лопатой: тихо, сзади — нап
     const behind = new V3(-Math.sin(g.c.yaw), 0, -Math.cos(g.c.yaw)).dot(to) > .3 || g.state !== 'alert';
     damageChar(g.c, behind ? 200 : 60, f); audio.play('metal1', { g: .8, rate: .7, pos: g.c.pos.clone() }); makeNoise(P.pos, 6, 'quiet'); break; }
 }
-function fireRpg() {
+function fireRpg() { sayAny('rpg', true);
   const d = camera.getWorldDirection(new V3()), o = camera.position.clone().addScaledVector(d, .4), pb = rayCols(camera.position, d, 1.2, false);
   if (pb) { const hp = camera.position.clone().addScaledVector(d, pb.t); audio.play('rpg', { g: 1.4 }); explode(hp, 1.25, 2.8, { c: pb.c, n: pb.n }); return; }
   const m = rpgModel().children.find(x => x.geometry?.type === 'ConeGeometry').clone(); m.scale.setScalar(1.4); scene.add(m);
@@ -418,7 +419,7 @@ function phaseHeli(dt) {
   if (friend.aboard && Math.hypot(H.pos.x, H.pos.z) > 700 && agl > 40) win();
   if (HV.hp <= 0 && !S.end) { boom(H.pos, 2); H.g.visible = false; fail('Вертолёт сбит'); }
 }
-function win() { if (S.end) return; S.end = true; const t = Math.round(S.time), sq = squad.filter(s => s.c.alive).length;
+function win() { if (S.end) return; sayAny('win', true); S.end = true; const t = Math.round(S.time), sq = squad.filter(s => s.c.alive).length;
   setTimeout(() => { S.phase = 'end'; $('#endT').textContent = 'Побег удался!'; $('#endS').textContent = `Друг на свободе. Время операции ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}. ${G.alarm ? 'Тревога была поднята' : 'Тихо — охрана так ничего и не поняла'}. Отряд: ${sq + 1} из 4. Обезврежено охранников: ${S.stats.kills}. Длина подкопа: ${Math.round(TUN.len)} м.`; $('#endScr').hidden = false; }, 1200); }
 function fail(why) { if (S.end) return; S.end = true; setTimeout(() => { S.phase = 'end'; $('#endT').textContent = 'Операция провалена'; $('#endS').textContent = why + '.'; $('#endScr').hidden = false; }, 2200); }
 
@@ -603,9 +604,28 @@ function droneTick(dt, inp) {
 function marksTick(dt) { for (const g of guards) if (g.marked > 0) { g.marked -= dt; if (!g.c.alive) g.marked = 0; } }
 // ---------- переговоры ----------
 let chatCd = 0;
+// голоса отряда — записи Kenney Voiceover Pack (CC0), через фильтр рации; подпись — перевод
+const VOX = {
+  idle: [['hold', 'Ждём.'], ['ready', 'Готов.'], ['war_watch_my_back', 'Прикрой спину.']],
+  dig: [['hurry_up', 'Быстрее!'], ['hold', 'Стоп, тихо.']],
+  contact: [['war_look_out', 'Внимание!'], ['war_sniper', 'Снайпер на вышке!'], ['hold', 'Замри.']],
+  fire: [['war_get_down', 'Ложись!'], ['war_cover_me', 'Прикрой меня!'], ['war_suppressing_fire', 'Огонь на подавление!'], ['war_look_out', 'Берегись!']],
+  hurt: [['war_medic', 'Медика!'], ['war_call_for_backup', 'Нужна помощь!']],
+  healed: [['ready', 'В строю.']],
+  kill: [['war_target_destroyed', 'Цель уничтожена.'], ['war_target_engaged', 'Цель поражена.']],
+  reload: [['war_reloading', 'Перезаряжаюсь!']],
+  alarm: [['war_go_go_go', 'Вперёд, вперёд!'], ['war_look_out', 'Тревога!']],
+  freed: [['objective_achieved', 'Задача выполнена!']],
+  heli: [['war_go_go_go', 'На борт, быстро!'], ['hurry_up', 'Быстрее к вертушке!']],
+  c4: [['war_fire_in_the_hole', 'Подрыв! Всем укрыться!']],
+  drone: [['ready', 'Дрон готов.'], ['go', 'Пошёл.']],
+  rpg: [['war_rpg', 'РПГ!']],
+  win: [['mission_completed', 'Миссия выполнена!']]
+};
 function say(f, key, prio = false) { if (!f || !f.c?.alive || f.friend) return; if (!prio && (S.time < chatCd || Math.random() < .3)) return; chatCd = S.time + (prio ? 4 : 9);
-  const arr = LINES[key]; if (!arr) return; const text = arr[(Math.random() * arr.length) | 0], el = document.createElement('div'); el.innerHTML = `<b>${f.name}:</b> ${text}`; $('#chat').append(el); while ($('#chat').childElementCount > 4) $('#chat').firstChild.remove(); setTimeout(() => el.classList.add('fade'), 6500); setTimeout(() => el.remove(), 7500);
-  audio.play('sw', { g: .3, rate: 1.9 }); audio.play('sw', { g: .2, rate: 1.5, at: .5 + text.length * .045 }); }
+  const arr = VOX[key]; if (!arr) return; const [file, text] = arr[(Math.random() * arr.length) | 0], el = document.createElement('div'); el.innerHTML = `<b>${f.name}:</b> ${text}`; $('#chat').append(el); while ($('#chat').childElementCount > 4) $('#chat').firstChild.remove(); setTimeout(() => el.classList.add('fade'), 5500); setTimeout(() => el.remove(), 6500);
+  const near = f.c.pos.distanceTo(S.phase === 'heli' ? HELI.pos : P.pos) < 14 || S.phase === 'heli';
+  audio.play('sw', { g: .25, rate: 1.9 }); audio.play('v_' + file, { g: 1.1, rate: f.pitch || 1, at: .08, pos: near ? null : f.c.pos.clone(), ref: 12 }); }
 function sayAny(key, prio = false, who = null) { const alive = squad.filter(q => q.c.alive); if (!alive.length) return; say(who && who.c?.alive ? who : alive[(Math.random() * alive.length) | 0], key, prio); }
 function closeScr() { for (const id of ['#bagScr', '#mapScr', '#pauseScr']) $(id).hidden = true; if (S.phase === 'pause') S.phase = S.prevPhase || 'ground'; last = performance.now(); }
 function pause() { if (S.phase === 'menu' || S.phase === 'end') return; if (S.phase === 'pause') { closeScr(); return; } S.prevPhase = S.phase; S.phase = 'pause'; $('#pauseScr').hidden = false; }

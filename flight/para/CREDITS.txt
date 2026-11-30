@@ -17,3 +17,4 @@
   Облегчённая версия (LOD) из проекта github.com/simlexx-k/rotorfrontier: упрощена геометрия, текстуры WebP 256 px. Винты вращаются отдельно (в коде).
   Звук винта: qubodup — «Helicopter Rotor Loop» (freesound 187681), CC0 1.0. Пушка 30 мм: AVW — «A collection of gun sounds» (opengameart), CC BY 3.0, обработано.
 Интерьеры зданий, мебель и двери собраны в коде из геометрии с текстурами Poly Haven.
+Голоса отряда: Kenney — Voiceover Pack (мужской голос), CC0 1.0, https://kenney.nl — обработаны фильтром рации; подписи на экране — перевод.
