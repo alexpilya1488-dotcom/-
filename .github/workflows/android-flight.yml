@@ -31,6 +31,7 @@ jobs:
           mkdir -p build/www
           cp flight/index.html flight/game.js flight/world.js flight/plane.js flight/models.js flight/manifest.webmanifest flight/*.png build/www/
           cp -r flight/lib build/www/
+          cp -r flight/sfx build/www/
           cp package.json build/
           cat > build/capacitor.config.json <<'JSON'
           { "appId": "ru.nebomoskvy.flight", "appName": "Небо Москвы", "webDir": "www", "backgroundColor": "#070a12" }

@@ -1,0 +1,6 @@
+Звуки выстрелов: The Free Firearm Sound Library (Ben Jaszczak), зеркало github.com/buddingmonkey/FreeFirearmsSFXLibrary — CC0 1.0.
+  ak_near1/2, ak_far — AK-47 (C_28P, C_31P); mg_near, mg_near2 — Mosin Nagant (M_21P), используются для ДШК с понижением тона.
+Звуки взрывов: Warfork Free Soundpacks, cc0 (github.com/TeamForbiddenLLC/warfork-free-soundpacks) — CC0 1.0.
+  boom1, boom2 — gren_strong_explosion1/2; boom_big — rocket_strong_explosion.
+Раскат: wyzowl/sfx-kit, cinematic-thunder-big — CC0 1.0.
+Все файлы обрезаны, сведены в моно, нормализованы по громкости.

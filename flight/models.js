@@ -420,12 +420,16 @@ export function buildSoldier(g, kind = 'army', shield = false) {
   const helmM = std(army ? 0x4c5538 : police ? 0x141b2a : 0x161616, .45, .25), glove = std(0x1a1a1a, .8, 0), metal = std(0x161718, .45, .6), wood = std(0x6a3518, .55, 0);
   const cap = (r, len, mat, x, y, z, rx = 0, ry = 0, rz = 0, p = body) => mk(p, new THREE.CapsuleGeometry(r, len, 6, 12), mat, x, y, z, rx, ry, rz);
   const body = new THREE.Group(); g.add(body); g.userData.body = body;
-  // ноги: бедро, голень, ботинок
+  // ноги с суставами: бедро → колено → голень и ботинок (для приседания и бега)
+  const legs = []; g.userData.legs = legs;
   for (const s of [-1, 1]) {
-    cap(.078, .34, cloth, s * .1, .78, 0, 0, 0, s * .03);
-    cap(.064, .34, cloth, s * .105, .36, .01);
-    if (police || army) mk(body, new THREE.SphereGeometry(.07, 10, 8), vestM, s * .105, .56, -.06).scale.set(1, .8, .6);   // наколенники
-    mk(body, new THREE.CapsuleGeometry(.055, .14, 4, 10).rotateX(Math.PI / 2), boot, s * .105, .07, -.04);
+    const hip = new THREE.Group(); hip.position.set(s * .1, .96, 0); body.add(hip);
+    cap(.078, .3, cloth, 0, -.18, 0, 0, 0, s * .03, hip);
+    const knee = new THREE.Group(); knee.position.set(0, -.4, 0); hip.add(knee);
+    cap(.064, .3, cloth, 0, -.2, .01, 0, 0, 0, knee);
+    if (police || army) mk(knee, new THREE.SphereGeometry(.07, 10, 8), vestM, 0, .0, -.06).scale.set(1, .8, .6);   // наколенники
+    mk(knee, new THREE.CapsuleGeometry(.055, .14, 4, 10).rotateX(Math.PI / 2), boot, 0, -.49, -.04);
+    legs.push({ hip, knee });
   }
   // таз и торс
   cap(.14, .12, cloth, 0, .98, 0, 0, 0, Math.PI / 2).scale.set(1, 1, .75);
