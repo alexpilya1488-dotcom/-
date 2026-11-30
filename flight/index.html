@@ -67,7 +67,7 @@ h2{font:800 clamp(24px,4.5vw,32px)/1.1 Manrope,system-ui;margin:0}
 .sub{color:var(--mute);margin:0;max-width:72ch}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:10px}
 .card{text-align:left;background:#121a27;border:1px solid var(--line);border-radius:16px;padding:14px;color:var(--ink);cursor:pointer;font:inherit;display:grid;gap:5px}
-.card:hover{border-color:#ffffff55}.card b{font-size:17px}.card span{color:var(--mute);font-size:13px}.card .best{color:var(--amber);font-size:12px;font-weight:700}
+.card.sel{border-color:var(--amber);background:#2a2412;box-shadow:0 0 0 1px var(--amber) inset}.kitH{margin:12px 0 6px;font-size:14px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.06em}.kitRow{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}#shop .box{max-height:92vh;overflow:auto}#shopCards{display:block}.card:hover{border-color:#ffffff55}.card b{font-size:17px}.card span{color:var(--mute);font-size:13px}.card .best{color:var(--amber);font-size:12px;font-weight:700}
 .big{font:800 17px Manrope,system-ui;min-height:52px;padding:0 26px;border-radius:14px;border:0;background:var(--amber);color:#1b1104;cursor:pointer}
 .ghost{font:700 15px Manrope,system-ui;min-height:48px;padding:0 20px;border-radius:14px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
@@ -174,14 +174,14 @@ body[data-lay=flight] .fire.on{transform:translateX(-50%) scale(.94)}
     <div class="grid" id="upCards"></div></div>
 </div>
 <div class="screen" id="shop" hidden>
-  <div class="box" style="max-width:860px"><h2>Снаряжение</h2>
-    <p class="sub">Очки: <b id="shopPts" style="color:var(--amber)">0</b>. Покупки сохраняются до конца кампании.</p>
+  <div class="box" style="max-width:900px"><h2>Экипировка</h2>
+    <p class="sub">Всё бесплатно: выберите броню и оружие. Боекомплект выдаётся заново перед каждой операцией.</p>
     <div class="grid" id="shopCards"></div>
     <div class="row"><button class="big" id="shopGo">Продолжить</button></div></div>
 </div>
 <div class="screen" id="pause" hidden>
   <div class="box" style="max-width:520px"><h2>Пауза</h2>
-    <div class="row"><button class="big" id="pResume">Продолжить</button><button class="ghost" id="pRestart">Заново</button><button class="ghost" id="pMenu">В меню</button><button class="ghost" id="pShop" hidden>Снаряжение</button><button class="ghost qbtn">Графика</button><button class="ghost tbtn">Бой: днём</button></div>
+    <div class="row"><button class="big" id="pResume">Продолжить</button><button class="ghost" id="pRestart">Заново</button><button class="ghost" id="pMenu">В меню</button><button class="ghost" id="pShop" hidden>Экипировка</button><button class="ghost qbtn">Графика</button><button class="ghost tbtn">Бой: днём</button></div>
     <p class="keys" id="pQual"></p></div>
 </div>
 <div class="screen" id="over" hidden>
