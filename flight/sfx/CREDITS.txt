@@ -9,3 +9,4 @@
 Фон, шаги, гильзы, стекло, металл, затворы, моторы, птицы, гараж (amb_*, step*, shell*, glass*, metal*, lever*, gear*, eng_*, servo, birds*, garage, whoosh, switch, wooddrop, metaldrop):
   Oculus Audio Pack 1, Meta Platforms (github.com/facebookincubator/Meta-open-sound) — CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
 Все звуки в игре — записи; синтез не используется (кроме электронного тона головки «Иглы» и радиошума видеоканала FPV).
+FPV (fpv_motor, fpv_wash): вой электромотора и шум винтов — из записей Oculus Audio Pack 1 (TOOLPowr_PowerTool_OS_01, MACHFan_Fan_LOOP_01), CC BY 4.0, зациклены.

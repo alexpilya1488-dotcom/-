@@ -934,7 +934,7 @@ function clearSwat() {
   for (const h of SWT.houses) SWT.g.remove(h.stat);
   for (const o of [...SWT.g.children]) if (!Object.values(swIM).includes(o) && o !== debrisIM) SWT.g.remove(o);
   for (const k in swIM) swIM[k].count = 0; for (let i = 0; i < CAP.debris; i++) debrisIM.setMatrixAt(i, ZERO); debrisIM.instanceMatrix.needsUpdate = true; debris.length = 0; debrisN = 0;
-  Object.assign(SWT, { houses: [], tiles: [], terr: [], cars: [], trees: [], fences: [], fires: [], police: [], lights: [], collapse: [], cops: [], teams: [], garages: [], hostages: [], docs: [], cache: null, hostH: null, got: 0, failT: 0, done: false, nextT: 0 });
+  Object.assign(SWT, { houses: [], tiles: [], terr: [], cars: [], trees: [], fences: [], fires: [], police: [], lights: [], collapse: [], cops: [], teams: [], garages: [], hostages: [], docs: [], cache: null, hostH: null, got: 0, failT: 0, outT: 0, done: false, nextT: 0 });
   for (const q of projs) scene.remove(q.mesh); projs.length = 0; agsG.visible = false;
 }
 let cityObjs = [];
@@ -1108,7 +1108,7 @@ function swatTick(dt) {
   if (SWT.failT && (SWT.failT -= dt) <= 0 && !IC.on && !RD.on) { SWT.failT = 0; startSwat(SWT.mission); return; }
   if (!SWT.done && !SWT.failT && goal) { SWT.done = true; SWT.nextT = 5; const rew = 1500 * SWT.mission; score += rew; banner('Операция выполнена', `${MNAME[mt]} · награда +${rew} очков`); hud(); }
   if (SWT.done && (SWT.nextT -= dt) <= 0 && !IC.on && !RD.on && state === 'play') { SWT.nextT = 1e9; openShop(true); }
-  if (!SWT.done && !SWT.failT && OP.stock <= 0 && !IC.on && RD.stock <= 0 && !RD.on && !INV.rpg && !(INV.ags && W.agsAmmo > 0) && !SWT.docs.length && swAlive() > 0 && mt !== 'docs') gameOver('Боеприпасы и дроны закончились');
+  if (!SWT.done && !SWT.outT && OP.stock <= 0 && !IC.on && RD.stock <= 0 && !RD.on && swAlive() > 0) { SWT.outT = 1; flashWarn('Дроны закончились — продолжайте зачистку пешком'); }
   if (hp <= 0) gameOver('Вы тяжело ранены');
 }
 
@@ -1777,8 +1777,8 @@ const audio = { ctx: null, master: null, out: null, verbIn: null, echoIn: null, 
     this.waves.siren = wave(12, k => [0, 1, .45, .25, .12, .08, .05, .03, .02, .015, .01, .008][k] || 0);
     // голоса БПЛА (двухтактный мотор) и FPV (четыре электромотора)
     for (let i = 0; i < 3; i++) this.voices.push(this.voice('eng_high', 'uav', 25));
-    for (let i = 0; i < 2; i++) this.voices.push(this.voice('servo', 'fpv', 8));
-    this.icV = this.voice('servo', 'own', 6); this.rdV = this.voice('eng_high', 'own', 10);
+    for (let i = 0; i < 2; i++) this.voices.push(this.voice('fpv_motor', 'fpv', 8));
+    this.icV = this.voice('fpv_motor', 'own', 6); this.icW = this.voice('fpv_wash', 'own', 6); this.rdV = this.voice('eng_high', 'own', 10);
     this.eng = { lo: this.voice('eng_slow', 'eng', 6), hi: this.voice('eng_high', 'eng', 6), gear: 1 };
     this.amb = { a: this.voice('amb_city', 'amb', 0), w: this.voice('amb_wind', 'amb', 0) };
     this.lockInit(); this.loadSamples();
@@ -1816,7 +1816,7 @@ const audio = { ctx: null, master: null, out: null, verbIn: null, echoIn: null, 
   },
   buf: {},
   loadSamples() {   // записи настоящих выстрелов и взрывов (CC0), см. sfx/CREDITS.txt
-    for (const n of ['ak_near1', 'ak_near2', 'ak_far', 'mg_near', 'mg_near2', 'boom1', 'boom2', 'boom_big', 'rumble', 'amb_forest', 'amb_night', 'amb_wind', 'amb_city', 'birds1', 'birds2', 'shell1', 'shell2', 'step1', 'step2', 'step3', 'glass1', 'glass2', 'eng_slow', 'eng_high', 'gear1', 'gear2', 'metal1', 'metal2', 'metaldrop', 'wooddrop', 'lever1', 'lever2', 'switch', 'servo', 'garage', 'whoosh', 'rpg_fire', 'rocket_fly', 'ags_fire', 'gren_bounce', 'flyby1', 'flyby2', 'flyby3', 'flyby4', 'flyby5', 'flyby6'])
+    for (const n of ['ak_near1', 'ak_near2', 'ak_far', 'mg_near', 'mg_near2', 'boom1', 'boom2', 'boom_big', 'rumble', 'amb_forest', 'amb_night', 'amb_wind', 'amb_city', 'birds1', 'birds2', 'shell1', 'shell2', 'step1', 'step2', 'step3', 'glass1', 'glass2', 'eng_slow', 'eng_high', 'gear1', 'gear2', 'metal1', 'metal2', 'metaldrop', 'wooddrop', 'lever1', 'lever2', 'switch', 'servo', 'fpv_motor', 'fpv_wash', 'garage', 'whoosh', 'rpg_fire', 'rocket_fly', 'ags_fire', 'gren_bounce', 'flyby1', 'flyby2', 'flyby3', 'flyby4', 'flyby5', 'flyby6'])
       fetch('sfx/' + n + '.mp3').then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => this.ctx.decodeAudioData(b, ok, no))).then(bf => { this.buf[n] = bf; }).catch(() => {});
   },
   play(name, { g = 1, rate = 1, at = 0, dest = null, lp = 0, hp = 0, verb = 0, echo = 0 } = {}) {
@@ -1866,12 +1866,15 @@ const audio = { ctx: null, master: null, out: null, verbIn: null, echoIn: null, 
         const d = ds[i]; if (!d || state !== 'play') { v.g.gain.setTargetAtTime(0, t, .25); return; } v.ensure();
         const dist = d.pos.distanceTo(me), rv = d.vel.dot(me.clone().sub(d.pos).normalize()), dop = clamp(343 / (343 - rv), .75, 1.35);
         this.setPos(v.p, d.pos); v.air.frequency.setTargetAtTime(this.airCut(dist), t, .2);
-        if (v.src) v.src.playbackRate.setTargetAtTime((type === 'uav' ? (d.fast ? 2.1 : 1.7) : 1.4 + d.vel.length() / 40) * dop, t, .12);
+        if (v.src) v.src.playbackRate.setTargetAtTime((type === 'uav' ? (d.fast ? 2.1 : 1.7) : .9 + d.vel.length() / 45) * dop, t, .12);
         v.g.gain.setTargetAtTime(type === 'uav' ? 1.2 : .9, t, .3);
       });
     }
     { const v = this.icV, on = state === 'play' && (mode === 'op' || mode === 'swat') && IC.on && IC.dead <= 0;   // свой FPV
-      if (on) { v.ensure(); this.setPos(v.p, IC.pos); if (v.src) v.src.playbackRate.setTargetAtTime(.9 + IC.motor * 1.7, t, .04); v.g.gain.setTargetAtTime(.8, t, .05); v.air.frequency.setTargetAtTime(this.airCut(IC.pos.distanceTo(me)), t, .1); } else v.g.gain.setTargetAtTime(0, t, .1);
+      const w = this.icW, mo = clamp(IC.motor || 0, 0, 1);   // свой FPV: вой моторов + шум винтов, тон и громкость — от газа
+      if (on) { const cut = this.airCut(IC.pos.distanceTo(me)); for (const x of [v, w]) { x.ensure(); this.setPos(x.p, IC.pos); x.air.frequency.setTargetAtTime(cut, t, .1); }
+        if (v.src) v.src.playbackRate.setTargetAtTime(.55 + mo * 1.05, t, .03); if (w.src) w.src.playbackRate.setTargetAtTime(.7 + mo * .7, t, .05);
+        v.g.gain.setTargetAtTime(.35 + mo * .65, t, .04); w.g.gain.setTargetAtTime(.25 + mo * .9, t, .05); } else { v.g.gain.setTargetAtTime(0, t, .1); w.g.gain.setTargetAtTime(0, t, .1); }
       const r = this.rdV, onR = state === 'play' && RD.on && RD.dead <= 0;   // «Налётчик» и крыло
       if (onR) { r.ensure(); this.setPos(r.p, RD.pos); if (r.src) r.src.playbackRate.setTargetAtTime(.8 + RD.motor * 1.1, t, .05); r.g.gain.setTargetAtTime(1.1, t, .08); r.air.frequency.setTargetAtTime(this.airCut(RD.pos.distanceTo(me)), t, .1); } else r.g.gain.setTargetAtTime(0, t, .1);
       const hs = on && sub === 'fpv' && IC.link === 'radio' ? .02 + Math.pow(clamp(1 - IC.sig, 0, 1), 1.5) * .35 : 0; this.hiss.gain.setTargetAtTime(Number.isFinite(hs) ? hs : 0, t, .05); }
