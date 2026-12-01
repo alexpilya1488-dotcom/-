@@ -82,10 +82,10 @@ function buildForest() {
   crownG.setAttribute('color', new THREE.BufferAttribute(col, 3));
   const crownM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, flatShading: true });
   const spots = [];
-  const okAt = (x, z) => !(Math.abs(x) < 125 && Math.abs(z) < 105) && Math.hypot(x - LZ.x, z - LZ.z) > 15 && !(Math.abs(x) < 9 && z > 60) && Math.hypot(x - DZ.x, z - DZ.z) > 70;
+  const okAt = (x, z) => !(Math.abs(x) < 125 && Math.abs(z) < 105) && Math.hypot(x - LZ.x, z - LZ.z) > 26 && !(Math.abs(x) < 9 && z > 60) && Math.hypot(x - DZ.x, z - DZ.z) > 70;
   for (let i = 0; i < 2600 && spots.length < 1500; i++) { const x = R2() * 1200, z = R2() * 1200; const belt = Math.sin(x * .004) * Math.cos(z * .005) + Math.sin((x + z) * .011) * .5; if (belt < -.15 && Math.abs(x) + Math.abs(z) > 300) continue; if (!okAt(x, z)) continue; spots.push([x, z]); }
   // вертолёт стоит в лесу: тесная поляна, вокруг густой ельник
-  for (let i = 0; i < 300; i++) { const a = Math.random() * Math.PI * 2, r = 15 + Math.random() * 60, x = LZ.x + Math.cos(a) * r, z = LZ.z + Math.sin(a) * r; if (okAt(x, z)) spots.push([x, z]); }
+  for (let i = 0; i < 300; i++) { const a = Math.random() * Math.PI * 2, r = 27 + Math.random() * 55, x = LZ.x + Math.cos(a) * r, z = LZ.z + Math.sin(a) * r; if (okAt(x, z)) spots.push([x, z]); }
   // опушки у тюрьмы: лес вплотную к северу — укрытие для подкопа
   for (let i = 0; i < 260; i++) { const x = R2() * 220, z = -112 - Math.random() * 130; if (okAt(x, z)) spots.push([x, z]); }
   for (let i = 0; i < 160; i++) { const x = -110 - Math.random() * 170, z = R2() * 200; if (okAt(x, z)) spots.push([x, z]); }
