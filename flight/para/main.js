@@ -381,7 +381,7 @@ function checkWin() { }
 
 // ---------- вертолёт ----------
 function phaseHeli(dt) {
-  const H = HELI; H.rpm = Math.min(1, H.rpm + dt * .3); const lift = H.rpm > .8, g = hAt(H.pos.x, H.pos.z), agl = H.pos.y - g;
+  const H = HELI; H.rpm = Math.min(1, H.rpm + dt * .3); vm.visible = false; vmKind = null; vm.clear(); const lift = H.rpm > .8, g = hAt(H.pos.x, H.pos.z), agl = H.pos.y - g;
   const up = (st.upBtn || input.keys.has('Space') ? 1 : 0) - (st.downBtn || input.keys.has('KeyC') || input.keys.has('ControlLeft') ? 1 : 0);
   const cf = new V3(-Math.sin(look.yaw), 0, -Math.cos(look.yaw)), cr = new V3(Math.cos(look.yaw), 0, -Math.sin(look.yaw)), mag = Math.min(1, Math.hypot(ctl.vx, ctl.vy));
   const want = cf.clone().multiplyScalar(-ctl.vy).addScaledVector(cr, ctl.vx); if (want.lengthSq() > 1) want.normalize(); want.multiplyScalar(lift && agl > 1.5 ? 62 : 0);

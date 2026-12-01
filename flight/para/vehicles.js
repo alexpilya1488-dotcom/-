@@ -92,7 +92,7 @@ export function useApache(gltf) {
   const g = HELI.g; for (const ch of [...g.children]) g.remove(ch); g.position.set(0, 0, 0); g.rotation.set(0, 0, 0); g.updateMatrixWorld(true);
   const src = gltf.scene, mount = new THREE.Group(); mount.add(src); g.add(mount); src.updateMatrixWorld(true);
   const bb = new THREE.Box3().setFromObject(src), size = bb.getSize(new V3()), ctr = bb.getCenter(new V3()), s = 14.6 / size.z;
-  src.position.copy(ctr).negate(); mount.scale.setScalar(s); mount.rotation.y = -Math.PI / 2; mount.position.y = size.y * s / 2 - .05; g.updateMatrixWorld(true);
+  src.position.copy(ctr).negate(); mount.scale.setScalar(s); mount.rotation.y = Math.PI / 2; mount.position.y = size.y * s / 2 - .05; g.updateMatrixWorld(true);
   const main = [], tail = []; src.traverse(o => { if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = true; if (MAIN_P.some(p => o.name.startsWith(p))) main.push(o); else if (TAIL_P.some(p => o.name.startsWith(p))) tail.push(o); });
   const hub = list => { const b = new THREE.Box3(); for (const m of list) b.expandByObject(m); return g.worldToLocal(b.getCenter(new V3())); };
   if (main.length === 4) { const r = new THREE.Group(); r.position.copy(hub(main)); g.add(r); for (const m of main) r.attach(m); HELI.rotor = r; } else HELI.rotor = new THREE.Group();
